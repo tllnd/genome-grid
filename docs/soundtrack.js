@@ -1,4 +1,5 @@
 import { youtubeSource } from "./youtube.mjs";
+import { notes, playScore } from "./score.mjs";
 
 const soundtracks = {
   spacex: {
@@ -20,22 +21,59 @@ const link = panel.querySelector("a");
 const custom = document.getElementById("soundtrack-custom");
 const input = document.getElementById("soundtrack-url");
 const error = document.getElementById("soundtrack-error");
+const dnaInfo = document.getElementById("dna-info");
+const dnaPitch = document.getElementById("dna-pitch");
+const dnaError = document.getElementById("dna-error");
+let readDna, stopDna;
+
+export function setDnaReader(reader) {
+  readDna = reader;
+}
+
+function startDna() {
+  stopDna = playScore(readDna, ({ base, chr, pos }) => {
+    const pitch = notes[base]?.[1] || "rest";
+    dnaPitch.textContent = chr + ":" + (pos + 1).toLocaleString("en-US") + " · " + base + " → " + pitch;
+  }, () => {
+    setOpen(false);
+    dnaError.textContent = "DNA audio unavailable. Press play to retry.";
+  });
+}
+
+export function restartDnaPlayback() {
+  if (stopDna) setOpen(true);
+}
 
 function setOpen(open) {
   panel.querySelector("iframe")?.remove();
+  stopDna?.();
+  stopDna = null;
+  dnaPitch.textContent = "";
+  dnaError.textContent = "";
+  const dna = select.value === "dna";
   const preset = soundtracks[select.value];
-  const source = open && youtubeSource(preset ? preset.url : input.value);
-  if (open && !source) {
+  const source = open && !dna && youtubeSource(preset ? preset.url : input.value);
+  if (open && !dna && !source) {
     error.textContent = "Enter a YouTube video or playlist link.";
     input.setAttribute("aria-invalid", "true");
     input.focus();
     open = false;
   }
-  panel.hidden = !open;
+  panel.hidden = !open || dna;
+  dnaInfo.hidden = !dna;
   toggle.title = open ? "Stop soundtrack" : "Play soundtrack";
   toggle.setAttribute("aria-label", toggle.title);
-  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-pressed", String(open));
   if (!open) return;
+  if (dna) {
+    try {
+      startDna();
+    } catch {
+      setOpen(false);
+      dnaError.textContent = "DNA audio requires a browser with Web Audio.";
+    }
+    return;
+  }
 
   const frame = document.createElement("iframe");
   frame.title = preset
@@ -49,9 +87,10 @@ function setOpen(open) {
   panel.prepend(frame);
 }
 
-toggle.onclick = () => setOpen(panel.hidden);
+const playing = () => Boolean(stopDna) || !panel.hidden;
+toggle.onclick = () => setOpen(!playing());
 select.onchange = () => {
-  const wasOpen = !panel.hidden;
+  const wasOpen = playing();
   custom.hidden = select.value !== "custom";
   error.textContent = "";
   input.removeAttribute("aria-invalid");

@@ -8,6 +8,7 @@ import {
   palettes,
   catalog,
   parsePosition,
+  referencePreview,
 } from "./reference.mjs";
 import {
   surface,
@@ -20,7 +21,8 @@ import {
 import { zoomStep, pointerLocus } from "./zoom.mjs";
 import { View } from "./view.js";
 import { initial, checked, at } from "./flight.mjs";
-import { placeSoundtrack } from "./soundtrack.js";
+import { placeSoundtrack, setDnaReader, restartDnaPlayback } from "./soundtrack.js";
+import { scoreBase, renderScore } from "./score.mjs";
 const $ = (id) => document.getElementById(id),
   scene = $("scene"),
   home = $("home"),
@@ -120,15 +122,8 @@ async function preview() {
   button.disabled = true;
   label.textContent = "Loading…";
   try {
-    const response = await fetch("./data/" + id + "/preview.txt");
-    if (!response.ok) throw new Error();
-    const bases = (await response.text()).trim();
+    const bases = await referencePreview(id);
     if (generation !== homeGen) return;
-    if (
-      bases.length !== previewWidth * previewHeight ||
-      !/^[TCAGN]+$/.test(bases)
-    )
-      throw new Error();
     previewBases = bases;
     paintPreview();
     const { chr, start, end } = sampleInterval(id);
@@ -977,11 +972,24 @@ $("import").onchange = async (e) => {
     $("import").value = "";
   }
 };
-const along = (stops, t) => {
+const along = (stops, t, assembly = ref) => {
   const k = t * (stops.length - 1),
     i = Math.min(stops.length - 2, Math.floor(k));
-  return at(stops[i], stops[i + 1], k - i, ref);
+  return at(stops[i], stops[i + 1], k - i, assembly);
 };
+let replayScore;
+function flightScoreReader(stops, assembly, duration) {
+  return (step, time, signal) => {
+    const sample = along(stops, clamp(time / duration, 0, 1), assembly);
+    return scoreBase(assembly.id, assembly, sample.state, step, signal);
+  };
+}
+setDnaReader(async (step, time, signal) => {
+  if (replayScore) return replayScore(step, time, signal);
+  if (!visible()) return scoreBase(selectedGenome(), null, null, step, signal);
+  const id = param().get("genome");
+  return scoreBase(id, ref || await catalog(id), state, step, signal);
+});
 $("play").onclick = () => {
   if (cancelFlight) {
     stop();
@@ -993,6 +1001,9 @@ $("play").onclick = () => {
     total = (stops.length - 1) * seconds * 1000,
     ctrl = new AbortController();
   cancelFlight = ctrl;
+  replayScore = flightScoreReader(stops, ref, total / 1000);
+  ctrl.signal.addEventListener("abort", () => { replayScore = null; }, { once: true });
+  restartDnaPlayback();
   $("play").textContent = "Stop";
   const start = performance.now();
   const tick = async (now) => {
@@ -1040,6 +1051,12 @@ $("video").onclick = async () => {
     stops = clone(frames),
     id = ref.id,
     format = $("video-format").value;
+  const dna = $("soundtrack-choice").value === "dna";
+  async function makeScore() {
+    ctrl.signal.throwIfAborted();
+    message("Rendering DNA soundtrack…", true);
+    return renderScore(total, flightScoreReader(stops, out.ref, total), ctrl.signal);
+  }
   ctrl.signal.addEventListener("abort", () => out.clear(), { once: true });
   $("video").textContent = "Cancel";
   $("video-format").disabled = true;
@@ -1051,12 +1068,13 @@ $("video").onclick = async () => {
       total,
       async (canvas, t) => {
         ctrl.signal.throwIfAborted();
-        const sample = along(stops, t);
+        const sample = along(stops, t, out.ref);
         await out.draw(canvas, sample.state, () => !ctrl.signal.aborted);
       },
       ctrl.signal,
       (i, n) => message("Rendering " + i + " / " + n + " frames…", true),
       format,
+      dna ? makeScore : undefined,
     );
     ctrl.signal.throwIfAborted();
     download(video, "genome-grid-" + id + "." + format);

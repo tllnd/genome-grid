@@ -265,7 +265,7 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   border-block: 6px solid transparent;
   margin-left: 2px;
 }
-#soundtrack-toggle[aria-expanded="true"] span {
+#soundtrack-toggle[aria-pressed="true"] span {
   width: 10px;
   height: 10px;
   margin: 0;
@@ -296,12 +296,19 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   margin-top: 8px;
   font-size: 13px;
 }
-#soundtrack-error {
+#soundtrack-error,
+#dna-error,
+#dna-info {
   margin: 4px 0 0;
   font-size: 12px;
 }
-#soundtrack-error:empty {
+#soundtrack-error:empty,
+#dna-error:empty {
   display: none;
+}
+#dna-pitch:not(:empty) {
+  display: block;
+  font-family: var(--mono);
 }
 #home-colors {
   margin: 0;

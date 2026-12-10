@@ -4,6 +4,10 @@ Choose **Browse genomes** to search 38 assemblies by species, group, or assembly
 
 Use **Soundtrack** on the launch screen or in the arena inspector to play Test Shot Starfish’s SpaceX webcast music or Daft Punk’s *TRON: Legacy*. Choose **Paste YouTube link…** to play your own video or playlist. Shared timestamps set the starting point. The adjacent button starts or stops the stream. Use the YouTube player to pause and resume at the same point.
 
+**DNA keys** generates a stereo soundtrack from the reference. Every half second it reads the next base. A plays C4, T plays E4, G plays G4, C plays A4 and N gives a rest. A low pad enters every fourth beat and a stereo echo trails the melody. The opening screen and arena use the assembly’s preview. Approaching a chromosome or moving through the matrix moves the starting coordinate. The melody wraps inside a selected interval.
+
+The nucleotide pitches and pad harmonics are adapted from *Gene Arukah* by Md. Ismiel Hossen Abir / Kore Amitz. [Pinned source](https://github.com/kore-amitz/Gene-Arukah/blob/d556ce7eacb5e9e557b74c2d2a6ffc318238a1a5/sequence.js) · [MIT license](docs/vendor/Gene-Arukah-LICENSE.txt)
+
 Scroll over a chromosome or spread two fingers over it. As its panel fills the view, the inspector selects it and the same gesture carries you down to individual bases. Reverse the gesture to fly back out. The coordinate field accepts a displayed chromosome label or sequence accession, optionally followed by a one-based position or interval.
 
 ## Run locally
@@ -54,7 +58,9 @@ go run tools/prepare.go -bundle hg38 /path/to/aws-hg38.2bit /path/to/self-hosted
 
 Keyframes store the assembly, camera, chromosome, anchor, zoom, row width, palette, motif and selected interval. Saving partway through an approach preserves that point in the replay and exported video. Paths can be reordered, saved as JSON and reopened. Flights support up to 60 keyframes.
 
-Add at least two keyframes, choose **MP4 (H.264)** or **WebM (VP8)** under **Video format**, then click **Export video**. Both formats produce a silent 1920 × 1080 video at 30 fps, up to two minutes long. Each frame waits for its reference data before encoding. Export runs locally and requires browser WebCodecs support for the selected codec.
+Add at least two keyframes, choose **MP4 (H.264)** or **WebM (VP8)** under **Video format**, then click **Export video**. Both formats produce 1920 × 1080 video at 30 fps, up to two minutes long. Select **DNA keys** to include the score generated along the flight, even when the preview is stopped. YouTube selections produce silent exports. Each frame waits for its reference data before encoding. Export runs locally and requires browser WebCodecs support for the selected codec.
+
+Scored exports use a locally bundled subset of Mediabunny 1.66.6 by Vanilagy. Its unmodified source is included in the published npm archive. [Source distribution](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.6.tgz) · [Mozilla Public License 2.0](docs/vendor/Mediabunny-LICENSE.txt)
 
 This FFmpeg command converts a previously exported WebM at its original resolution.
 

@@ -79,11 +79,12 @@
                   <select id="soundtrack-choice">
                     <option value="spacex">SpaceX webcast</option>
                     <option value="tron">TRON: Legacy</option>
+                    <option value="dna">DNA keys · built-in</option>
                     <option value="custom">Paste YouTube link…</option>
                   </select>
                   <button id="soundtrack-toggle" type="button"
                     aria-label="Play soundtrack" title="Play soundtrack"
-                    aria-expanded="false" aria-controls="soundtrack-player">
+                    aria-pressed="false" aria-controls="soundtrack-player dna-info">
                     <span aria-hidden="true"></span>
                   </button>
                 </div>
@@ -96,6 +97,10 @@
                   autocomplete="off" spellcheck="false" />
                 <p id="soundtrack-error" role="status"></p>
               </div>
+              <div id="dna-info" hidden>
+                <span id="dna-pitch"></span>Included in video exports.
+              </div>
+              <p id="dna-error" role="status"></p>
               <div id="soundtrack-player" hidden>
                 <a target="_blank" rel="noopener"></a>
               </div>
@@ -272,6 +277,16 @@
       <p>
         Save keyframes to replay a route. The path stays in this browser and can
         be downloaded.
+      </p>
+      <p class="source">
+        Choose DNA keys to hear the reference one base at a time. A plays C,
+        T plays E, G plays G and C plays A. N gives a rest. In the arena the
+        keyboard reads the genome preview. Inside a chromosome it reads forward
+        from the center or loops a selected interval. Every fourth beat adds a
+        low synth pad. Selecting DNA keys includes the score in exported flights.
+        The note mapping and pad harmonics are adapted from
+        <a href="https://github.com/kore-amitz/Gene-Arukah">Gene Arukah by Md. Ismiel Hossen Abir / Kore Amitz</a>
+        under the <a href="./vendor/Gene-Arukah-LICENSE.txt">MIT license</a>.
       </p>
       <p class="source">
         <a href="https://hgdownload.soe.ucsc.edu/downloads.html"

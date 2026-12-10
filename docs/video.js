@@ -91,6 +91,7 @@ export async function renderVideo(
   signal,
   progress,
   format = "webm",
+  makeScore,
 ) {
   const mp4 = format === "mp4";
   const w = 1920,
@@ -157,6 +158,12 @@ export async function renderVideo(
     await encoder.flush();
     if (failure) throw failure;
     signal.throwIfAborted();
+    if (makeScore) {
+      if (chunks.length !== count) throw new Error("The video encoder dropped frames.");
+      const { packScoredVideo } = await import("./scored-video.js");
+      const buffer = await makeScore();
+      return await packScoredVideo(chunks, config, format, buffer, signal);
+    }
     if (mp4) {
       if (chunks.length !== count)
         throw new Error("The H.264 encoder dropped frames.");

@@ -56,6 +56,25 @@ export const palettes = {
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 export const number = (n) => Math.round(n).toLocaleString("en-US");
 
+const previews = new Map();
+export function referencePreview(id) {
+  if (!previews.has(id)) {
+    const request = fetch("./data/" + id + "/preview.txt")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Preview unavailable.");
+        const bases = (await response.text()).trim();
+        if (!/^[TCAGN]{488}$/.test(bases)) throw new Error("Invalid preview.");
+        return bases;
+      })
+      .catch((error) => {
+        previews.delete(id);
+        throw error;
+      });
+    previews.set(id, request);
+  }
+  return previews.get(id);
+}
+
 async function file(url, options, size, expectedRange) {
   const response = await fetch(url, options);
   if (!response.ok)
