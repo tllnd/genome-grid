@@ -18,7 +18,7 @@ import {
   tile,
 } from "./graphics.js";
 
-function summary(source, res, a, b, length, colors) {
+function summary(source, res, a, b, length, colors, blend) {
   const counts = [0, 0, 0, 0];
   let pos = a;
   while (pos < b) {
@@ -28,12 +28,13 @@ function summary(source, res, a, b, length, colors) {
     for (let j = 0; j < 4; j++) counts[j] += source[i * 4 + j] * weight;
     pos = end;
   }
-  return composition(counts, 255 * (b - a), colors);
+  return composition(counts, 255 * (b - a), colors, blend);
 }
 
 export class View {
-  constructor(ref) {
+  constructor(ref, blend = false) {
     this.ref = ref;
+    this.blend = blend;
     this.jobs = 0;
   }
   clear() {
@@ -58,7 +59,7 @@ export class View {
         h = Math.ceil(count / w);
       return tile(w, h, (i) =>
         i < count
-          ? composition(src.subarray(i * 4, i * 4 + 4), 255, palette)
+          ? composition(src.subarray(i * 4, i * 4 + 4), 255, palette, this.blend)
           : null,
       );
     });
@@ -156,12 +157,21 @@ export class View {
       mask = this.mask;
     }
     this.rasterKey = key;
+    let lastSummaryBin = -1, summaryColor;
     const img = tile(g.wrap, g.last - g.first, (i) => {
       const pos = g.start + i * g.bin,
         end = Math.min(c.length, pos + g.bin);
       if (pos >= end) return null;
-      if (!data.bases)
-        return summary(data.source, data.res, pos, end, c.length, colors);
+      if (!data.bases) {
+        // Both bin sizes are aligned powers of two. Smaller cells within a
+        // summary share its color, and larger cells always start a new bin.
+        const bin = Math.floor(pos / data.res);
+        if (bin !== lastSummaryBin) {
+          summaryColor = summary(data.source, data.res, pos, end, c.length, colors, this.blend);
+          lastSummaryBin = bin;
+        }
+        return summaryColor;
+      }
       const a = pos - data.start;
       if (g.bin === 1)
         return mask && !mask[a] ? faded[data.bases[a]] : colors[data.bases[a]];
@@ -170,7 +180,7 @@ export class View {
         const b = data.bases[j];
         if (b < 4) hist[b]++;
       }
-      return composition(hist, end - pos, colors);
+      return composition(hist, end - pos, colors, this.blend);
     });
     this.texture = { img, mask };
     return this.texture;

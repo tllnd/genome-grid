@@ -48,11 +48,7 @@ export function loadLibrary() {
     });
   return libraryRequest;
 }
-export const palettes = {
-  "Field notes": ["#d88056", "#649eae", "#94b882", "#e6c269", "#53625e"],
-  Ultraviolet: ["#eb71aa", "#6cbcd3", "#a58ee8", "#edb773", "#53606a"],
-  "High contrast": ["#ef7545", "#4095c4", "#e5ce48", "#9673b7", "#777777"],
-};
+export { palettes } from "./palettes.mjs";
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 export const number = (n) => Math.round(n).toLocaleString("en-US");
 

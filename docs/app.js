@@ -5,11 +5,11 @@ import {
   BASES,
   clamp,
   number,
-  palettes,
   catalog,
   parsePosition,
   referencePreview,
 } from "./reference.mjs";
+import { paletteGroups, palettes } from "./palettes.mjs";
 import {
   surface,
   point,
@@ -26,7 +26,8 @@ import { scoreBase, renderScore } from "./score.mjs";
 const $ = (id) => document.getElementById(id),
   scene = $("scene"),
   home = $("home"),
-  viewer = $("viewer");
+  viewer = $("viewer"),
+  blendColors = $("blend-colors");
 let ref,
   view,
   state,
@@ -46,6 +47,24 @@ let noticeTimer,
 const param = () => new URLSearchParams(location.hash.slice(1));
 const clone = (s) => structuredClone(s);
 const visible = () => !viewer.hidden;
+const blendKey = "dna-matrix.blend-colors";
+if (blendColors) {
+  try {
+    blendColors.checked = localStorage.getItem(blendKey) === "1";
+  } catch {
+    // The checkbox still works for this visit when storage is unavailable.
+  }
+  blendColors.onchange = () => {
+    try {
+      localStorage.setItem(blendKey, blendColors.checked ? "1" : "0");
+    } catch {
+      // Keep the in-memory choice.
+    }
+  };
+}
+function viewHash(params, blend = blendColors?.checked) {
+  return new URLSearchParams({ ...params, blend: blend ? "1" : "0" }).toString();
+}
 function message(s, persist = false) {
   clearTimeout(noticeTimer);
   $("notice").textContent = s;
@@ -82,12 +101,18 @@ function swatches(parent, colors, onChange) {
 }
 function selectPalette(el, colors) {
   const name = paletteName(colors);
-  choice(
-    el,
-    [...Object.keys(palettes), ...(name === "Custom" ? ["Custom"] : [])].map(
-      (k) => [k, k],
-    ),
-  );
+  if (!el.options.length) {
+    for (const [label, presets] of Object.entries(paletteGroups)) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const preset of Object.keys(presets))
+        group.append(new Option(preset, preset));
+      el.append(group);
+    }
+  }
+  const custom = el.querySelector('option[value="Custom"]');
+  if (name === "Custom" && !custom) el.add(new Option(name, name));
+  if (name !== "Custom") custom?.remove();
   el.value = name;
 }
 const previewWidth = 61;
@@ -145,10 +170,10 @@ $("preview-open").onclick = () => {
     span: 1830,
     selection: [start, end],
   });
-  location.hash = new URLSearchParams({
+  location.hash = viewHash({
     genome: id,
     view: JSON.stringify(viewState),
-  }).toString();
+  });
 };
 document.addEventListener("keydown", (event) => {
   if (
@@ -281,11 +306,10 @@ document
 $("launch").onsubmit = (e) => {
   e.preventDefault();
   const id = selectedGenome();
-  const p = new URLSearchParams({
+  location.hash = viewHash({
     genome: id,
     colors: homeColors.map((c) => c.slice(1)).join("."),
   });
-  location.hash = p.toString();
 };
 $("home-btn").onclick = () => {
   location.hash = "";
@@ -420,7 +444,8 @@ async function openRoute() {
     const r = await catalog(id);
     if (serial !== route) return;
     ref = r;
-    view = new View(ref);
+    const blend = p.has("blend") ? p.get("blend") === "1" : blendColors?.checked;
+    view = new View(ref, blend);
     state = initial(id, palettes["Field notes"]);
     const color = p
       .get("colors")
@@ -655,10 +680,7 @@ $("motif").oninput = (e) => {
 };
 $("copy").onclick = async () => {
   const url = new URL(location.href);
-  url.hash = new URLSearchParams({
-    genome: ref.id,
-    view: JSON.stringify(state),
-  }).toString();
+  url.hash = viewHash({ genome: ref.id, view: JSON.stringify(state) }, view.blend);
   try {
     await navigator.clipboard.writeText(url.href);
     message("View link copied.");
@@ -1048,7 +1070,7 @@ $("video").onclick = async () => {
   stop();
   const ctrl = new AbortController();
   cancelFlight = ctrl;
-  const out = new View(ref),
+  const out = new View(ref, view.blend),
     stops = clone(frames),
     id = ref.id,
     format = $("video-format").value,

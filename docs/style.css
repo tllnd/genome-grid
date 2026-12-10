@@ -59,7 +59,7 @@ canvas:focus-visible {
   outline-offset: 2px;
 }
 select,
-input:not([type="radio"], [type="color"], [type="file"]) {
+input:not([type="radio"], [type="checkbox"], [type="color"], [type="file"]) {
   border: 1px solid var(--edge);
   border-radius: 4px;
   background: #fffefa;
@@ -152,6 +152,10 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   color: var(--phosphor);
   background: transparent;
 }
+#local-viewer {
+  color: var(--phosphor);
+  text-decoration: underline;
+}
 .genomes {
   margin: 27px 0 23px;
   padding: 0;
@@ -231,7 +235,21 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 12px;
-  margin: 14px 0 24px;
+  margin: 14px 0 10px;
+}
+.blend-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-bottom: 20px;
+  padding: 4px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.blend-option input {
+  margin: 0;
+  accent-color: var(--phosphor);
 }
 #home-soundtrack {
   margin-bottom: 22px;

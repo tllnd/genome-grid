@@ -31,6 +31,15 @@
           </h1>
           <button type="button" id="home-help">? Help</button>
         </div>
+        <div id="local-launch" hidden>
+          <p>Genome Grid loads its palettes and genome data through a web server.</p>
+          <p><a id="local-viewer" href="http://127.0.0.1:8786/">Open local viewer ↗</a></p>
+          <details>
+            <summary>Start the local server</summary>
+            <p>Run this command from the project folder, then open the viewer.</p>
+            <code>python3 -m http.server 8786 --bind 127.0.0.1 --directory docs</code>
+          </details>
+        </div>
         <form id="launch">
           <fieldset class="genomes">
             <legend>Select a genome</legend>
@@ -71,6 +80,10 @@
               <span id="preview-locus">Loading…</span>
             </button>
           </div>
+          <label class="blend-option">
+            <input type="checkbox" id="blend-colors" />
+            Blend base colors when zoomed out
+          </label>
           <div id="home-soundtrack">
             <div id="soundtrack">
               <div class="soundtrack-controls">
@@ -263,9 +276,11 @@
         Edit a color by selecting its swatch.
       </p>
       <p>
-        From farther away, a cell covers many bases. Its hue follows the most
-        abundant base, and its brightness shows how strongly that base
-        dominates. The scale gives the resolution.
+        From farther away, a cell takes the color of its most common base.
+        A brighter cell means a larger lead over the next base. Turn on
+        “Blend base colors when zoomed out” on the home screen to mix the
+        palette colors in proportion to how often each base occurs. The scale
+        shows how many bases each cell or summary represents.
       </p>
       <p>
         Drag in the arena to look around. Scroll toward a chromosome or pinch
@@ -299,6 +314,6 @@
         >
       </p>
     </dialog>
-    <script type="module" src="./app.js"></script>
+    <script src="./start.js" defer></script>
   </body>
 </html>

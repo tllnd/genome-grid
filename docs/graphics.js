@@ -59,21 +59,39 @@ export function tile(w, h, paint) {
   ctx.putImageData(im, 0, 0);
   return can;
 }
-export function composition(t, c, colors) {
+function dominantColor(counts, total, colors) {
   let best = 0,
-    total = t[0],
-    second = 0;
+    second = 0,
+    known = counts[0];
   for (let i = 1; i < 4; i++) {
-    total += t[i];
-    if (t[i] > t[best]) {
-      second = t[best];
+    known += counts[i];
+    if (counts[i] > counts[best]) {
+      second = counts[best];
       best = i;
-    } else second = Math.max(second, t[i]);
+    } else second = Math.max(second, counts[i]);
   }
-  if (c - total >= t[best]) return colors[4];
+  if (total - known >= counts[best]) return colors[4];
   const strength =
-    0.58 + Math.min(0.42, (2.7 * (t[best] - second)) / Math.max(c, 1));
-  return colors[best].map((x) => x * strength);
+    0.58 + Math.min(0.42, (2.7 * (counts[best] - second)) / Math.max(total, 1));
+  return colors[best].map((channel) => channel * strength);
+}
+
+export function composition(counts, total, colors, blend = false) {
+  if (!blend) return dominantColor(counts, total, colors);
+  const [t, c, a, g] = counts;
+  const known = t + c + a + g;
+  if (known === 0) return colors[4];
+  // Stored frequencies round each base independently and can sum above 255.
+  const n = Math.max(0, total - known);
+  const weight = known + n;
+  return colors[4].map(
+    (unknown, channel) =>
+      (t * colors[0][channel] +
+        c * colors[1][channel] +
+        a * colors[2][channel] +
+        g * colors[3][channel] +
+        n * unknown) / weight,
+  );
 }
 function drawGround(ctx, w, h, yaw) {
   background(ctx, w, h);

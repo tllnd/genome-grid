@@ -13,11 +13,14 @@ import {
   COARSE,
   FINE,
 } from "../docs/reference.mjs";
+import { paletteGroups } from "../docs/palettes.mjs";
 import { initial, checked, at } from "../docs/flight.mjs";
 import {
+  composition,
   geometry,
   intervalSpan,
   projectPanels,
+  rgb,
   travelDistance,
 } from "../docs/graphics.js";
 import { zoomStep } from "../docs/zoom.mjs";
@@ -74,6 +77,41 @@ test("coordinates are one-based inclusive, bounded, and assembly-specific", asyn
     "chrI:12",
   ])
     assert.throws(() => parsePosition(bad, r.chromosomes));
+});
+test("every palette has a unique name and editable, distinct colors for T, C, A, G and N", () => {
+  const names = Object.values(paletteGroups).flatMap(group => Object.keys(group));
+  assert.deepEqual(names, Object.keys(palettes));
+  for (const name of names) {
+    const colors = palettes[name];
+    assert.equal(colors.length, BASES.length, name);
+    assert.equal(new Set(colors).size, BASES.length, name);
+    for (const hex of colors) assert.match(hex, /^#[0-9a-f]{6}$/, name);
+  }
+});
+test("grouped cells use the dominant base, its lead, and the original tie order by default", () => {
+  const colors = palettes["Field notes"].map(rgb);
+  assert.deepEqual(composition([0, 0, 8, 1], 9, colors), colors[2]);
+  assert.deepEqual(composition([4, 4, 0, 0], 8, colors), colors[0].map(v => v * 0.58));
+  const strength = 0.58 + 2.7 / 15;
+  assert.deepEqual(composition([3, 5, 4, 3], 15, colors), colors[1].map(v => v * strength));
+  assert.deepEqual(composition([2, 0, 0, 0], 4, colors), colors[4]);
+});
+test("blended cells average their individual base colors, including unknowns", () => {
+  const colors = palettes["Field notes"].map(rgb);
+  const bases = [0, 1, 2, 2, 2, 3, 4, 4];
+  const average = [0, 1, 2].map(channel =>
+    bases.reduce((sum, base) => sum + colors[base][channel], 0) / bases.length,
+  );
+  assert.deepEqual(composition([1, 1, 3, 1], bases.length, colors, true), average);
+  assert.deepEqual(composition([0, 0, 32, 0], 32, colors, true), colors[2]);
+  assert.deepEqual(composition([0, 0, 0, 0], 32, colors, true), colors[4]);
+});
+test("rounding a frequency summary above its total preserves the relative mix", () => {
+  const colors = palettes["Ultraviolet"].map(rgb);
+  assert.deepEqual(
+    composition(Uint8Array.of(64, 64, 64, 64), 255, colors, true),
+    composition([1, 1, 1, 1], 4, colors, true),
+  );
 });
 test("human gaps retain Ns and an interior block uses the correct byte offsets", async () => {
   const r = await catalog("hg38"),
