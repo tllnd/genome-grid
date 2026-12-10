@@ -4,8 +4,7 @@ import { notes, playScore } from "./score.mjs";
 const soundtracks = {
   spacex: {
     artist: "Test Shot Starfish",
-    // Start at “Drone to Starship” in the artist's webcast collection.
-    url: "https://youtu.be/rn38ZRl8dZg?t=6h52m58s",
+    url: "https://youtu.be/rn38ZRl8dZg",
   },
   tron: {
     artist: "Daft Punk",
