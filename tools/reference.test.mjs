@@ -9,9 +9,18 @@ import {
   parsePosition,
   motifMask,
   palettes,
+  loadLibrary,
+  COARSE,
+  FINE,
 } from "../docs/reference.mjs";
 import { initial, checked, at } from "../docs/flight.mjs";
-import { geometry, intervalSpan } from "../docs/graphics.js";
+import {
+  geometry,
+  intervalSpan,
+  projectPanels,
+  travelDistance,
+} from "../docs/graphics.js";
+import { zoomStep } from "../docs/zoom.mjs";
 
 const local = new URL("../docs/", import.meta.url);
 const text = (b) => Array.from(b, (code) => BASES[code]).join("");
@@ -173,4 +182,112 @@ test("coordinate ranges fit the visible matrix including a row wrap", () => {
       assert(y >= -0.001 && y < g.ph + 0.001);
     }
   }
+});
+
+test("each catalog entry ships a valid preview, overview and per-sequence summaries", async () => {
+  const entries = await loadLibrary();
+  assert.equal(entries.size, 38);
+  for (const group of [
+    "Trees",
+    "Fungi",
+    "Plants",
+    "Algae",
+    "Animals",
+    "Archaea",
+    "Bacteria",
+    "Phages",
+    "Viruses",
+  ])
+    assert(
+      [...entries.values()].some((e) => e.group === group),
+      group,
+    );
+  for (const entry of entries.values()) {
+    const r = await catalog(entry.id);
+    const preview = (
+      await readFile(new URL(r.path + "preview.txt", local), "utf8")
+    ).trim();
+    assert.match(preview, /^[TCAGN]{488}$/);
+    assert.equal(entry.chromosomes[0], r.chromosomes[0].name);
+    assert(entry.previewStart + preview.length <= r.chromosomes[0].length);
+    if (entry.mirror) {
+      assert.deepEqual(r.remote, entry.mirror);
+      assert.equal(
+        new URL(r.remote.url).hostname,
+        "genome-browser.s3.us-east-1.amazonaws.com",
+      );
+      assert.deepEqual(
+        r.chromosomes.map((c) => c.name),
+        entry.chromosomes,
+      );
+    }
+    for (const c of r.chromosomes) {
+      assert.equal(c.coarse.length, 4 * Math.ceil(c.length / COARSE));
+      const fine = await readFile(new URL(r.path + c.name + ".freq", local));
+      assert.equal(fine.length, 4 * Math.ceil(c.length / FINE));
+      assert.equal(parsePosition(c.name + ":1", r.chromosomes).c, c);
+      if (c.label)
+        assert.equal(parsePosition(c.label + ":1", r.chromosomes).c, c);
+    }
+  }
+});
+
+test("wheel distance carries across selection and reverses to the same arena panel", async () => {
+  const ref = await catalog("hg38"),
+    s = initial(ref.id, palettes["Field notes"]);
+  const w = 1150,
+    h = 800;
+  const p = projectPanels(w, h, ref, s).find((p) => p.c.name === "chr7");
+  const target = { c: p.c, pos: 9_456_735, x: w / 2, y: h / 2 };
+  const travel = travelDistance(w, h, p, s);
+  zoomStep(s, -travel / 2, target, p, w, h);
+  assert.equal(s.chr, null);
+  assert.deepEqual(s.camera.approach, {
+    chr: p.c.name,
+    pos: target.pos,
+    progress: 0.5,
+  });
+  const halfway = checked(s, ref);
+  const expected = geometry(w, h, p.c.length, {
+    ...s,
+    span: p.c.length,
+    pos: target.pos,
+  });
+  const fitted = projectPanels(w, h, ref, {
+    ...s,
+    camera: { ...s.camera, approach: { ...s.camera.approach, progress: 1 } },
+  }).find((v) => v.c.name === p.c.name);
+  for (const [got, want] of [
+    [fitted.w, expected.pw],
+    [fitted.h, expected.ph],
+    [fitted.x - fitted.w / 2, expected.left],
+    [fitted.y - fitted.h / 2, expected.top],
+    [fitted.skew, 0],
+  ])
+    assert(Math.abs(got - want) < 1e-7);
+  zoomStep(s, -travel / 2 - Math.log(2), target, p, w, h);
+  assert.equal(s.chr, p.c.name);
+  assert.equal(s.pos, target.pos);
+  assert(Math.abs(s.span - p.c.length / 2) < 1e-5);
+  assert.equal(s.camera.approach, undefined);
+  assert.deepEqual(at(halfway, s, 0, ref).state, halfway);
+  assert(at(halfway, s, 0.15, ref).state.camera.approach.progress > 0.5);
+  zoomStep(s, Math.log(2) + travel / 2, target, p, w, h);
+  assert.equal(s.chr, null);
+  assert(Math.abs(s.camera.approach.progress - 0.5) < 1e-9);
+  zoomStep(s, travel / 2 + 0.01, target, p, w, h);
+  assert.equal(s.camera.approach, undefined);
+  assert(s.camera.distance >= 0);
+  assert.throws(() =>
+    checked(
+      {
+        ...halfway,
+        camera: {
+          ...halfway.camera,
+          approach: { ...halfway.camera.approach, pos: -1 },
+        },
+      },
+      ref,
+    ),
+  );
 });

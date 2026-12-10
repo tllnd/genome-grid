@@ -212,14 +212,19 @@ function selectLibraryGenome(id) {
 }
 function filterLibrary() {
   const value = $("library-filter").value.trim().toLowerCase();
+  const group = $("library-group").value;
   const entries = Array.from(libraryEntries.values())
-    .filter(e=>{
-      const groups=[e.group];
-      if(e.group==="Trees")groups.push("Plants");
-      if(e.group==="Phages")groups.push("Viruses");
-      if(e.group==="Fungi" && e.id!=="sacCer3")groups.push("Mushrooms");
-      const group=$("library-group").value;
-      return (!group || groups.includes(group)) && [e.name,e.id,e.scientific,...groups].some(s=>s.toLowerCase().includes(value));
+    .filter((e) => {
+      const groups = [e.group];
+      if (e.group === "Trees") groups.push("Plants");
+      if (e.group === "Phages") groups.push("Viruses");
+      if (e.group === "Fungi" && e.id !== "sacCer3") groups.push("Mushrooms");
+      return (
+        (!group || groups.includes(group)) &&
+        [e.name, e.id, e.scientific, ...groups].some((s) =>
+          s.toLowerCase().includes(value),
+        )
+      );
     })
     .sort((a, b) => a.name.localeCompare(b.name));
   $("library-results").replaceChildren(
@@ -233,12 +238,12 @@ function filterLibrary() {
     }),
   );
   $("library-status").textContent = entries.length
-    ? entries.length + " assemblies"
+    ? entries.length + (entries.length === 1 ? " assembly" : " assemblies")
     : "No matching assemblies";
 }
 $("browse-genomes").onclick = async () => {
   $("library-filter").value = "";
-  $("library-group").value="";
+  $("library-group").value = "";
   $("library-results").replaceChildren();
   $("library-status").textContent = "Loading…";
   $("library").showModal();
@@ -250,7 +255,7 @@ $("browse-genomes").onclick = async () => {
     $("library-status").textContent = e.message;
   }
 };
-$("library-group").onchange=filterLibrary;
+$("library-group").onchange = filterLibrary;
 $("library-filter").oninput = filterLibrary;
 $("library-filter").onkeydown = (e) => {
   const first = $("library-results").querySelector("button");
@@ -427,15 +432,26 @@ async function openRoute() {
     if (color?.length === 5 && color.every((c) => /^#[a-f\d]{6}$/i.test(c)))
       state.colors = color;
     $("assembly-name").textContent = assemblies[id];
-    $("chrom-label").textContent=r.unit==="chromosome"?"Chromosome":"Sequence";
-    $("reference-note").textContent=[r.scope,r.rna?"RNA reference · U shown as T":""].filter(Boolean).join(" · ");
+    $("chrom-label").textContent =
+      r.unit === "chromosome" ? "Chromosome" : "Sequence";
+    $("reference-note").textContent = [
+      r.scope,
+      r.rna ? "RNA reference · U shown as T" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     $("coord").placeholder =
       id === "hg38" ? "chr1:10,001–12,000" : r.chromosomes[0].name + ":1–2,000";
     choice($("chrom"), [
-      ["", "All "+r.unit+"s"],
+      ["", "All " + r.unit + "s"],
       ...ref.chromosomes.map((c) => [
         c.name,
-        (c.label && c.label!==c.name?c.label+" ("+c.name+")":c.name) + " · " + number(c.length) + " bp",
+        (c.label && c.label !== c.name
+          ? c.label + " (" + c.name + ")"
+          : c.name) +
+          " · " +
+          number(c.length) +
+          " bp",
       ]),
     ]);
     frames = [];
@@ -653,7 +669,12 @@ $("copy").onclick = async () => {
   }
 };
 function zoom(factor, x, y) {
-  if (!state || (!state.chr && !view?.panels) || !Number.isFinite(factor) || factor <= 0)
+  if (
+    !state ||
+    (!state.chr && !view?.panels) ||
+    !Number.isFinite(factor) ||
+    factor <= 0
+  )
     return;
   const { w, h } = surface(scene);
   const centered = x === undefined;
@@ -722,7 +743,18 @@ function zoom(factor, x, y) {
       { approach, ...camera } = state.camera;
     const panels = projectPanels(w, h, ref, { ...state, camera }, false);
     const name = state.chr ?? approach?.chr ?? zoomTarget?.c.name;
-    const panel = panels.find((p) => p.c.name === name);
+    let panel = panels.find((p) => p.c.name === name);
+    if (
+      state.chr &&
+      !panel &&
+      state.span * Math.exp(step) > currentChrom().length
+    ) {
+      // A coordinate jump can select a sequence behind a rotated arena camera.
+      state.camera = { yaw: 0, pitch: 0, distance: 0 };
+      panel = projectPanels(w, h, ref, state, false).find(
+        (p) => p.c.name === name,
+      );
+    }
     zoomStep(state, step, zoomTarget, panel, w, h);
     if (old !== state.chr) {
       latest = null;

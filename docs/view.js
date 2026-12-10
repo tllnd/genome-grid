@@ -76,7 +76,9 @@ export class View {
     return Math.min(
       panel.c.length - 1,
       (Math.floor(v * texture.height) * texture.width +
-        Math.floor(u * texture.width)) * bin + Math.floor(bin / 2),
+        Math.floor(u * texture.width)) *
+        bin +
+        Math.floor(bin / 2),
     );
   }
   async loadSmall() {
@@ -85,8 +87,7 @@ export class View {
       small.map(async (c) => {
         if (c.length <= 32768)
           c.posterBases ??= await sequence(this.ref, c, 0, c.length);
-        else
-          c.tiny ??= await frequencies(this.ref, c);
+        else c.tiny ??= await frequencies(this.ref, c);
       }),
     );
     this.posterKey = "";
@@ -189,10 +190,14 @@ export class View {
         p = a && panels.find((p) => p.c.name === a.chr);
       const result = {
         panels,
-        scale: this.ref.chromosomes.length + " " +this.ref.unit+(this.ref.chromosomes.length===1?"":"s"),
+        scale:
+          this.ref.chromosomes.length +
+          " " +
+          this.ref.unit +
+          (this.ref.chromosomes.length === 1 ? "" : "s"),
         hint: a
           ? "Approaching " + (p?.c.label || a.chr)
-          : "Drag to look around · Zoom into a "+this.ref.unit,
+          : "Drag to look around · Zoom into a " + this.ref.unit,
       };
       if (!p || a.progress < 0.45) {
         this.clear();

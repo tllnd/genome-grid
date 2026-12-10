@@ -123,7 +123,8 @@
         <aside class="inspector">
           <div class="ins-title">Inspector</div>
           <label id="chrom-label" for="chrom">Chromosome</label
-          ><select id="chrom"></select><p class="note" id="reference-note"></p>
+          ><select id="chrom"></select>
+          <p class="note" id="reference-note"></p>
           <label for="scheme">Color scheme</label
           ><select id="scheme"></select>
           <div class="colors" id="view-colors"></div>
@@ -191,10 +192,19 @@
         autocomplete="off"
         autofocus
       />
-      <select id="library-group" aria-label="Filter genome group"><option value="">All groups</option>
-<option>Trees</option><option>Fungi</option><option>Plants</option><option>Algae</option><option>Animals</option>
-<option>Bacteria</option><option>Archaea</option><option>Phages</option><option>Viruses</option></select>
-<div id="library-results"></div>
+      <select id="library-group" aria-label="Filter genome group">
+        <option value="">All groups</option>
+        <option>Trees</option>
+        <option>Fungi</option>
+        <option>Plants</option>
+        <option>Algae</option>
+        <option>Animals</option>
+        <option>Bacteria</option>
+        <option>Archaea</option>
+        <option>Phages</option>
+        <option>Viruses</option>
+      </select>
+      <div id="library-results"></div>
       <p id="library-status" aria-live="polite"></p>
     </dialog>
     <dialog id="guide">

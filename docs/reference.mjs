@@ -11,7 +11,8 @@ export const libraryEntries = new Map([
     "hg38",
     {
       id: "hg38",
-      name: "Human",group:"Animals",
+      name: "Human",
+      group: "Animals",
       scientific: "Homo sapiens",
       chromosomes: ["chr1"],
       previewStart: 10000,
@@ -21,7 +22,8 @@ export const libraryEntries = new Map([
     "sacCer3",
     {
       id: "sacCer3",
-      name: "Budding yeast",group:"Fungi",
+      name: "Budding yeast",
+      group: "Fungi",
       scientific: "Saccharomyces cerevisiae",
       chromosomes: ["chrI"],
       previewStart: 0,
@@ -79,33 +81,37 @@ export async function catalog(id) {
   if (!Object.hasOwn(assemblies, id)) await loadLibrary();
   if (!Object.hasOwn(assemblies, id))
     throw new Error("Unknown reference assembly.");
-  if (!catalogs.has(id)) {
-    const path = "./data/" + id + "/";
-    const result = Promise.all([
-      fetch(path + "index.json").then((r) => {
-        if (!r.ok) throw new Error("Cannot load the chromosome index.");
-        return r.json();
-      }),
-      file(path + "overview.freq"),
-    ])
-      .then(([meta, overview]) => {
-        const entry=libraryEntries.get(id);
-        for (const c of meta.chromosomes) {
-          if(entry?.labels?.[c.name])c.label=entry.labels[c.name];
-          c.coarse = overview.subarray(
-            c.overview,
-            c.overview + 4 * Math.ceil(c.length / COARSE),
-          );
-        }
-        return { ...meta, path, unit:entry?.unit||"chromosome", scope:entry?.scope||"", rna:!!entry?.rna };
-      })
-      .catch((e) => {
-        if (catalogs.get(id) === result) catalogs.delete(id);
-        throw e;
-      });
-    remember(catalogs, id, result, 4);
-  }
-  return remember(catalogs, id, catalogs.get(id), 4);
+  if (catalogs.has(id)) return remember(catalogs, id, catalogs.get(id), 4);
+  const path = "./data/" + id + "/";
+  const result = Promise.all([
+    fetch(path + "index.json").then((r) => {
+      if (!r.ok) throw new Error("Cannot load the chromosome index.");
+      return r.json();
+    }),
+    file(path + "overview.freq"),
+  ])
+    .then(([meta, overview]) => {
+      const entry = libraryEntries.get(id);
+      for (const c of meta.chromosomes) {
+        if (entry?.labels?.[c.name]) c.label = entry.labels[c.name];
+        c.coarse = overview.subarray(
+          c.overview,
+          c.overview + 4 * Math.ceil(c.length / COARSE),
+        );
+      }
+      return {
+        ...meta,
+        path,
+        unit: entry?.unit || "chromosome",
+        scope: entry?.scope || "",
+        rna: !!entry?.rna,
+      };
+    })
+    .catch((e) => {
+      if (catalogs.get(id) === result) catalogs.delete(id);
+      throw e;
+    });
+  return remember(catalogs, id, result, 4);
 }
 const blocks = new Map();
 const fineCache = new Map();
@@ -190,9 +196,12 @@ export async function sequence(ref, c, start, end, signal) {
 }
 export function parsePosition(input, chromosomes) {
   const m = /^([^:\s]+)(?::([\d,]+)(?:[-–]([\d,]+))?)?$/i.exec(input.trim());
-  if(!m)throw new Error("Enter a sequence name, a position, or an interval.");
-  const norm = s=>s.replace(/^chr/i,"").toLowerCase();
-  const c=chromosomes.find(v=>norm(v.name)===norm(m[1]) || (v.label && norm(v.label)===norm(m[1])));
+  if (!m) throw new Error("Enter a sequence name, a position, or an interval.");
+  const norm = (s) => s.replace(/^chr/i, "").toLowerCase();
+  const c = chromosomes.find(
+    (v) =>
+      norm(v.name) === norm(m[1]) || (v.label && norm(v.label) === norm(m[1])),
+  );
   if (!c)
     throw new Error("This chromosome is absent from the selected assembly.");
   if (!m[2]) return { c, start: 0, end: c.length };

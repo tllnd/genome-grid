@@ -772,5 +772,13 @@ dialog p {
   margin: 10px 0 0;
 }
 
-#library-group {margin:8px 0 0;background:#191f1b;color:#e3e8de;border-color:#465542;font:12px var(--mono)}
-#reference-note:empty {display:none}
+#library-group {
+  margin: 8px 0 0;
+  background: #191f1b;
+  color: #e3e8de;
+  border-color: #465542;
+  font: 12px var(--mono);
+}
+#reference-note:empty {
+  display: none;
+}
