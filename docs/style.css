@@ -158,7 +158,8 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   border: 0;
 }
 .genomes legend,
-.palette-line label {
+.palette-line label,
+#home-soundtrack label {
   font: 500 12px/1.4 var(--mono);
   color: var(--subtle);
 }
@@ -213,7 +214,10 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   justify-content: space-between;
   gap: 12px;
 }
-#home-palette {
+#home-palette,
+#home-soundtrack select,
+#home-soundtrack input,
+#home-soundtrack button {
   font: 13px var(--mono);
   padding: 7px 8px;
   border: 1px solid var(--rule);
@@ -228,6 +232,76 @@ input:not([type="radio"], [type="color"], [type="file"]) {
   flex-wrap: wrap;
   gap: 12px;
   margin: 14px 0 24px;
+}
+#home-soundtrack {
+  margin-bottom: 22px;
+}
+#home-soundtrack .soundtrack-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.soundtrack-inputs {
+  display: flex;
+  gap: 4px;
+}
+.soundtrack-inputs select {
+  flex: 1;
+  min-width: 0;
+}
+#soundtrack-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  min-height: 34px;
+  padding: 0;
+}
+#soundtrack-toggle span {
+  width: 0;
+  height: 0;
+  border-left: 10px solid currentColor;
+  border-block: 6px solid transparent;
+  margin-left: 2px;
+}
+#soundtrack-toggle[aria-expanded="true"] span {
+  width: 10px;
+  height: 10px;
+  margin: 0;
+  border: 0;
+  background: currentColor;
+}
+#home-soundtrack button:hover {
+  color: var(--phosphor);
+  border-color: var(--phosphor);
+}
+#soundtrack-player iframe {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+  border: 0;
+  background: #101411;
+}
+#soundtrack-player a {
+  font: 11px var(--mono);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#soundtrack-url {
+  width: 100%;
+  margin-top: 8px;
+  font-size: 13px;
+}
+#soundtrack-error {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+#soundtrack-error:empty {
+  display: none;
 }
 #home-colors {
   margin: 0;
@@ -622,7 +696,7 @@ dialog p {
 }
 @media (max-width: 840px) {
   .workspace {
-    grid-template-columns: minmax(0, 1fr) 210px;
+    grid-template-columns: minmax(0, 1fr) 222px;
   }
   .inspector {
     padding: 14px 10px;
@@ -637,6 +711,10 @@ dialog p {
   }
   .terminal {
     padding: 23px 18px;
+  }
+  #home-soundtrack .soundtrack-controls {
+    display: grid;
+    justify-content: stretch;
   }
   #preview {
     width: 123px;

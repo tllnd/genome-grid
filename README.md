@@ -2,6 +2,8 @@
 
 Choose **Browse genomes** to search 38 assemblies by species, group, or assembly ID. Choose a palette and press Enter to open the arena, or select the palette preview to visit its exact interval.
 
+Use **Soundtrack** on the launch screen or in the arena inspector to play Test Shot Starfish’s SpaceX webcast music or Daft Punk’s *TRON: Legacy*. Choose **Paste YouTube link…** to play your own video or playlist. Shared timestamps set the starting point. The adjacent button starts or stops the stream. Use the YouTube player to pause and resume at the same point.
+
 Scroll over a chromosome or spread two fingers over it. As its panel fills the view, the inspector selects it and the same gesture carries you down to individual bases. Reverse the gesture to fly back out. The coordinate field accepts a displayed chromosome label or sequence accession, optionally followed by a one-based position or interval.
 
 ## Run locally

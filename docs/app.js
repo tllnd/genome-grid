@@ -20,6 +20,7 @@ import {
 import { zoomStep, pointerLocus } from "./zoom.mjs";
 import { View } from "./view.js";
 import { initial, checked, at } from "./flight.mjs";
+import { placeSoundtrack } from "./soundtrack.js";
 const $ = (id) => document.getElementById(id),
   scene = $("scene"),
   home = $("home"),
@@ -409,6 +410,7 @@ async function openRoute() {
   view = null;
   state = null;
   message("");
+  placeSoundtrack($(id ? "arena-soundtrack" : "home-soundtrack"));
   $("viewer-header").hidden = !id;
   if (!id) {
     home.hidden = false;

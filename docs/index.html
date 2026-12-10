@@ -71,6 +71,36 @@
               <span id="preview-locus">Loading…</span>
             </button>
           </div>
+          <div id="home-soundtrack">
+            <div id="soundtrack">
+              <div class="soundtrack-controls">
+                <label for="soundtrack-choice">Soundtrack</label>
+                <div class="soundtrack-inputs">
+                  <select id="soundtrack-choice">
+                    <option value="spacex">SpaceX webcast</option>
+                    <option value="tron">TRON: Legacy</option>
+                    <option value="custom">Paste YouTube link…</option>
+                  </select>
+                  <button id="soundtrack-toggle" type="button"
+                    aria-label="Play soundtrack" title="Play soundtrack"
+                    aria-expanded="false" aria-controls="soundtrack-player">
+                    <span aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+              <div id="soundtrack-custom" hidden>
+                <input id="soundtrack-url" type="text" inputmode="url"
+                  aria-label="YouTube video or playlist link"
+                  aria-describedby="soundtrack-error"
+                  placeholder="Paste a YouTube video or playlist link"
+                  autocomplete="off" spellcheck="false" />
+                <p id="soundtrack-error" role="status"></p>
+              </div>
+              <div id="soundtrack-player" hidden>
+                <a target="_blank" rel="noopener"></a>
+              </div>
+            </div>
+          </div>
           <button type="submit" class="enter">Enter arena <kbd>↵</kbd></button>
         </form>
       </section>
@@ -154,6 +184,7 @@
             <p id="motif-info" class="note"></p>
             <button id="copy" class="secondary">Copy view link</button>
           </div>
+          <div id="arena-soundtrack"></div>
           <section class="flight">
             <div class="flight-title">
               <h2>Flight path</h2>
