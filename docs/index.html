@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111613" />
+    <meta
+      name="description"
+      content="Explore genomes in color, from whole chromosomes down to a single DNA base."
+    />
+    <title>Genome Grid — Genome explorer</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="mast" id="viewer-header" hidden>
+      <a href="./" class="brand"
+        ><span class="mark" aria-hidden="true"></span>Genome Grid</a
+      >
+      <nav aria-label="Main">
+        <a href="#guide" id="guide-link"
+          >Field guide <span aria-hidden="true">↗</span></a
+        >
+      </nav>
+    </header>
+    <main id="home">
+      <section class="terminal" aria-labelledby="home-title">
+        <div class="terminal-head">
+          <h1 id="home-title">
+            Genome Grid<span class="cursor" aria-hidden="true"></span>
+          </h1>
+          <button type="button" id="home-help">? Help</button>
+        </div>
+        <form id="launch">
+          <fieldset class="genomes">
+            <legend>Select a genome</legend>
+            <label
+              ><input type="radio" name="genome" value="hg38" checked /><span
+                >Human</span
+              ><small>GRCh38</small></label
+            >
+            <label
+              ><input type="radio" name="genome" value="sacCer3" /><span
+                >Budding yeast</span
+              ><small>sacCer3</small></label
+            >
+            <label id="extra-genome" hidden
+              ><input type="radio" name="genome" disabled /><span></span
+              ><small></small
+            ></label>
+            <button id="browse-genomes" type="button">Browse genomes…</button>
+          </fieldset>
+          <div class="palette-line">
+            <label for="home-palette">Palette</label
+            ><select id="home-palette"></select>
+          </div>
+          <div class="palette-sample">
+            <div id="home-colors" class="colors"></div>
+            <button
+              id="preview-open"
+              type="button"
+              title="Open the preview interval"
+              disabled
+            >
+              <canvas
+                id="preview"
+                width="61"
+                height="8"
+                aria-hidden="true"
+              ></canvas>
+              <span id="preview-locus">Loading…</span>
+            </button>
+          </div>
+          <button type="submit" class="enter">Enter arena <kbd>↵</kbd></button>
+        </form>
+      </section>
+    </main>
+    <main id="viewer" hidden>
+      <div class="view-bar">
+        <div>
+          <button
+            class="plain"
+            id="home-btn"
+            aria-label="Back to genome selection"
+          >
+            ←</button
+          ><b id="assembly-name"></b><span class="slash">/</span
+          ><span id="view-name"></span>
+        </div>
+        <form id="jump">
+          <input
+            id="coord"
+            aria-label="Genomic coordinates"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="chr1:10,001–12,000"
+          /><button title="Go to coordinates" aria-label="Go to coordinates">
+            Go ↗
+          </button>
+        </form>
+      </div>
+      <section class="workspace">
+        <div class="stage">
+          <canvas
+            id="scene"
+            tabindex="0"
+            aria-label="Genome arena. Select a chromosome from the inspector, or drag to look around."
+          ></canvas>
+          <div class="stage-top">
+            <span class="chip"
+              ><i></i><span id="mode-label">Genome arena</span></span
+            ><button id="arena-btn" hidden>← Arena</button>
+          </div>
+          <div class="stage-tools">
+            <button id="minus" aria-label="Zoom out">−</button
+            ><button id="plus" aria-label="Zoom in">+</button
+            ><button id="reset" aria-label="Fit view">Fit</button>
+          </div>
+          <div class="stage-caption">
+            <span id="stage-hint"></span><span id="scale"></span>
+          </div>
+        </div>
+        <aside class="inspector">
+          <div class="ins-title">Inspector</div>
+          <label id="chrom-label" for="chrom">Chromosome</label
+          ><select id="chrom"></select><p class="note" id="reference-note"></p>
+          <label for="scheme">Color scheme</label
+          ><select id="scheme"></select>
+          <div class="colors" id="view-colors"></div>
+          <div id="detail-controls" hidden>
+            <label for="rows" id="row-label">Cells per row</label>
+            <div class="stepper">
+              <button id="row-less" aria-label="One fewer cell per row">
+                −</button
+              ><input
+                id="rows"
+                type="number"
+                min="8"
+                max="512"
+                value="128"
+              /><button id="row-more" aria-label="One more cell per row">
+                +
+              </button>
+            </div>
+            <label for="motif">Highlight motif</label
+            ><input
+              id="motif"
+              placeholder="e.g. TAACCC"
+              maxlength="32"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p id="motif-info" class="note"></p>
+            <button id="copy" class="secondary">Copy view link</button>
+          </div>
+          <section class="flight">
+            <div class="flight-title">
+              <h2>Flight path</h2>
+              <span id="frame-count"></span>
+            </div>
+            <button id="add" class="secondary">+ Add keyframe</button>
+            <ol id="frames"></ol>
+            <div id="flight-actions" hidden>
+              <label for="duration">Seconds per transition</label
+              ><input id="duration" type="number" value="3" min="1" max="15" />
+              <div class="pairs">
+                <button id="play">Replay</button
+                ><button id="video">Video</button>
+              </div>
+              <button id="save" class="text-btn">Download path ↓</button>
+            </div>
+            <label class="import"
+              >Open saved path
+              <input type="file" accept=".json,application/json" id="import"
+            /></label>
+          </section>
+        </aside>
+      </section>
+      <div class="feedback" id="notice" role="status" aria-live="polite"></div>
+    </main>
+    <dialog id="library" aria-labelledby="library-title">
+      <header>
+        <h2 id="library-title">Genome library</h2>
+        <button id="library-close" aria-label="Close genome library">×</button>
+      </header>
+      <input
+        id="library-filter"
+        type="search"
+        placeholder="Search species or assembly"
+        aria-label="Search species or assembly"
+        autocomplete="off"
+        autofocus
+      />
+      <select id="library-group" aria-label="Filter genome group"><option value="">All groups</option>
+<option>Trees</option><option>Fungi</option><option>Plants</option><option>Algae</option><option>Animals</option>
+<option>Bacteria</option><option>Archaea</option><option>Phages</option><option>Viruses</option></select>
+<div id="library-results"></div>
+      <p id="library-status" aria-live="polite"></p>
+    </dialog>
+    <dialog id="guide">
+      <button class="close" aria-label="Close field guide">×</button>
+      <p class="eyebrow"><i></i> Field guide</p>
+      <h2>Reading the matrix</h2>
+      <p>
+        The sequence runs left to right, then continues on the next row. At
+        close range each color is one base. Gray marks unknown sequence (N).
+        Edit a color by selecting its swatch.
+      </p>
+      <p>
+        From farther away, a cell covers many bases. Its hue follows the most
+        abundant base, and its brightness shows how strongly that base
+        dominates. The scale gives the resolution.
+      </p>
+      <p>
+        Drag in the arena to look around. Scroll toward a chromosome or pinch
+        outward over it to enter. Zoom back out to return to the room. You can
+        also select a chromosome, then scroll or use + and − to zoom. Drag the
+        matrix to pan. Arrow keys move the view, and Escape returns to the
+        arena.
+      </p>
+      <p>
+        Change the row width by one to watch repeating patterns align or drift.
+        Motifs highlight exact forward-strand matches in the visible sequence.
+        Coordinates start at 1 and include both endpoints.
+      </p>
+      <p>
+        Save keyframes to replay a route. The path stays in this browser and can
+        be downloaded.
+      </p>
+      <p class="source">
+        <a href="https://hgdownload.soe.ucsc.edu/downloads.html"
+          >Reference data from UCSC ↗</a
+        >
+      </p>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
