@@ -85,6 +85,41 @@ export function packVideo(chunks, w, h, duration) {
     type: "video/webm",
   });
 }
+
+// Baseline AVC keeps samples in presentation order for the silent MP4 muxer.
+const fullHD = {
+  width: 1920, height: 1080, bitrate: 20_000_000, avc: "avc1.420028",
+};
+const ultraHD = {
+  width: 3840, height: 2160, bitrate: 60_000_000, avc: "avc1.420033",
+};
+
+export async function videoConfig(format, resolution = "4k") {
+  if (!globalThis.VideoEncoder)
+    throw new Error(
+      "Video export requires a browser with WebCodecs on HTTPS or localhost.",
+    );
+  const mp4 = format === "mp4";
+  for (const preset of resolution === "1080p" ? [fullHD] : [ultraHD, fullHD]) {
+    const config = {
+      codec: mp4 ? preset.avc : "vp8",
+      ...(mp4 && { avc: { format: "avc" } }),
+      width: preset.width,
+      height: preset.height,
+      bitrate: preset.bitrate,
+      framerate: 30,
+      bitrateMode: "variable",
+      latencyMode: "quality",
+    };
+    if ((await VideoEncoder.isConfigSupported(config)).supported) return config;
+  }
+  throw new Error(
+    mp4
+      ? "H.264 export is unavailable in this browser. Choose WebM or try another browser."
+      : "VP8 export is unavailable in this browser. Choose MP4 or try another browser.",
+  );
+}
+
 export async function renderVideo(
   seconds,
   draw,
@@ -92,31 +127,15 @@ export async function renderVideo(
   progress,
   format = "webm",
   makeScore,
+  config,
 ) {
+  config ??= await videoConfig(format);
   const mp4 = format === "mp4";
-  const w = 1920,
-    h = 1080,
-    fps = 30,
-    config = {
-      codec: mp4 ? "avc1.420028" : "vp8",
-      ...(mp4 && { avc: { format: "avc" } }),
-      width: w,
-      height: h,
-      bitrate: 9000000,
-      framerate: fps,
-    };
-  if (!globalThis.VideoEncoder)
-    throw new Error(
-      "Video export requires a browser with WebCodecs on HTTPS or localhost.",
-    );
-  if (!(await VideoEncoder.isConfigSupported(config)).supported)
-    throw new Error(
-      mp4
-        ? "H.264 export is unavailable in this browser. Choose WebM or try another browser."
-        : "VP8 export is unavailable in this browser. Choose MP4 or try another browser.",
-    );
+  const { width: w, height: h, framerate: fps } = config;
   const canvas = document.createElement("canvas");
-  canvas.dataset.exportSize = w + "," + h;
+  canvas.width = w;
+  canvas.height = h;
+  canvas.dataset.exportScale = String(w / fullHD.width);
   let failure;
   const chunks = [];
   const encoder = new VideoEncoder({
@@ -158,15 +177,14 @@ export async function renderVideo(
     await encoder.flush();
     if (failure) throw failure;
     signal.throwIfAborted();
+    if (chunks.length !== count)
+      throw new Error("The video encoder dropped frames.");
     if (makeScore) {
-      if (chunks.length !== count) throw new Error("The video encoder dropped frames.");
       const { packScoredVideo } = await import("./scored-video.js");
       const buffer = await makeScore();
       return await packScoredVideo(chunks, config, format, buffer, signal);
     }
     if (mp4) {
-      if (chunks.length !== count)
-        throw new Error("The H.264 encoder dropped frames.");
       const { packMp4 } = await import("./mp4.js");
       return packMp4(chunks, w, h, fps);
     }

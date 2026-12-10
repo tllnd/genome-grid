@@ -58,7 +58,9 @@ go run tools/prepare.go -bundle hg38 /path/to/aws-hg38.2bit /path/to/self-hosted
 
 Keyframes store the assembly, camera, chromosome, anchor, zoom, row width, palette, motif and selected interval. Saving partway through an approach preserves that point in the replay and exported video. Paths can be reordered, saved as JSON and reopened. Flights support up to 60 keyframes.
 
-Add at least two keyframes, choose **MP4 (H.264)** or **WebM (VP8)** under **Video format**, then click **Export video**. Both formats produce 1920 × 1080 video at 30 fps, up to two minutes long. Select **DNA keys** to include the score generated along the flight, even when the preview is stopped. YouTube selections produce silent exports. Each frame waits for its reference data before encoding. Export runs locally and requires browser WebCodecs support for the selected codec.
+Add at least two keyframes, choose **MP4 (H.264)** or **WebM (VP8)** under **Video format**, then click **Export video**. **Up to 4K** renders at 3840 × 2160 when the browser supports it and falls back to 1920 × 1080. Choose **Full HD (1080p)** for a smaller file. Both sizes run at 30 fps and use variable bitrate encoding, targeting 60 Mbps for 4K and 20 Mbps for 1080p. Each clip can be up to two minutes long.
+
+Select **DNA keys** to include the score generated along the flight, even when the preview is stopped. YouTube selections produce silent exports. Each frame waits for its reference data before encoding. Export runs locally and requires browser WebCodecs support for the selected codec.
 
 Scored exports use a locally bundled subset of Mediabunny 1.66.6 by Vanilagy. Its unmodified source is included in the published npm archive. [Source distribution](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.6.tgz) · [Mozilla Public License 2.0](docs/vendor/Mediabunny-LICENSE.txt)
 

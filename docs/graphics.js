@@ -1,11 +1,13 @@
 import { BASES, clamp } from "./reference.mjs";
 const ink = "#c9d6cb";
 export function surface(canvas) {
-  const fixed = canvas.dataset.exportSize?.split(",").map(Number);
-  const b = fixed
-    ? { width: fixed[0], height: fixed[1] }
+  // Use the same flight geometry at both export sizes. Canvas draws text,
+  // strokes and cell edges directly into the full-resolution backing store.
+  const exportScale = Number(canvas.dataset.exportScale);
+  const b = exportScale
+    ? { width: canvas.width / exportScale, height: canvas.height / exportScale }
     : canvas.getBoundingClientRect();
-  const d = fixed ? 1 : Math.min(devicePixelRatio || 1, 2);
+  const d = exportScale || Math.min(devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.round(b.width)),
     h = Math.max(1, Math.round(b.height));
   if (
@@ -196,8 +198,14 @@ export function arena(canvas, ref, textures, state) {
     ctx.fillRect(2, 3, p.w, p.h);
     ctx.fillStyle = "#24382e";
     ctx.fillRect(0, 0, p.w, p.h);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(textures[p.i], 0, 0, p.w, p.h);
+    const texture = textures[p.i];
+    // Filter dense posters when shrinking them so small camera movements
+    // don't flash between adjacent bases. Enlarged cells keep hard edges.
+    ctx.imageSmoothingEnabled =
+      p.w * (canvas.width / w) < texture.width &&
+      p.h * (canvas.height / h) < texture.height;
+    if (ctx.imageSmoothingEnabled) ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(texture, 0, 0, p.w, p.h);
     ctx.strokeStyle = "#d8e8ce8a";
     ctx.strokeRect(0, 0, p.w, p.h);
     ctx.fillStyle = ink;

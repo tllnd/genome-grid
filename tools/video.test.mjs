@@ -1,6 +1,46 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { packMp4 } from "../docs/mp4.js";
+import { videoConfig } from "../docs/video.js";
+import { surface } from "../docs/graphics.js";
+
+test("4K preference falls back in the selected codec and explicit 1080p skips the 4K probe", async (t) => {
+  const original = globalThis.VideoEncoder;
+  t.after(() => {
+    if (original) globalThis.VideoEncoder = original;
+    else delete globalThis.VideoEncoder;
+  });
+  const probes = [];
+  globalThis.VideoEncoder = {
+    async isConfigSupported(config) {
+      probes.push([config.codec, config.width, config.height]);
+      return { supported: config.codec === "vp8" || config.height === 1080 };
+    },
+  };
+  assert.equal((await videoConfig("mp4")).height, 1080);
+  assert.deepEqual(probes.splice(0), [
+    ["avc1.420033", 3840, 2160], ["avc1.420028", 1920, 1080],
+  ]);
+  assert.equal((await videoConfig("webm")).height, 2160);
+  assert.equal((await videoConfig("webm", "1080p")).height, 1080);
+  assert.deepEqual(probes, [["vp8", 3840, 2160], ["vp8", 1920, 1080]]);
+});
+
+test("4K draws the same flight geometry into twice as many pixels per axis", () => {
+  for (const scale of [1, 2]) {
+    const canvas = {
+      width: 1920 * scale,
+      height: 1080 * scale,
+      dataset: { exportScale: String(scale) },
+      getContext: () => ({
+        setTransform: (...args) => assert.deepEqual(args, [scale, 0, 0, scale, 0, 0]),
+      }),
+    };
+    const { w, h } = surface(canvas);
+    assert.deepEqual([w, h], [1920, 1080]);
+    assert.deepEqual([canvas.width, canvas.height], [1920 * scale, 1080 * scale]);
+  }
+});
 
 function payload(parent, type) {
   for (let i = 0; i < parent.length; ) {

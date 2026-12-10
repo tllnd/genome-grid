@@ -502,6 +502,7 @@ function stop(keepZoomTarget = false) {
     $("play").textContent = "Replay";
     $("video").textContent = "Export video";
     $("video-format").disabled = false;
+    $("video-resolution").disabled = false;
   }
 }
 async function render(sample) {
@@ -1050,7 +1051,8 @@ $("video").onclick = async () => {
   const out = new View(ref),
     stops = clone(frames),
     id = ref.id,
-    format = $("video-format").value;
+    format = $("video-format").value,
+    resolution = $("video-resolution").value;
   const dna = $("soundtrack-choice").value === "dna";
   async function makeScore() {
     ctrl.signal.throwIfAborted();
@@ -1060,9 +1062,12 @@ $("video").onclick = async () => {
   ctrl.signal.addEventListener("abort", () => out.clear(), { once: true });
   $("video").textContent = "Cancel";
   $("video-format").disabled = true;
+  $("video-resolution").disabled = true;
   message("Preparing video…", true);
   try {
-    const { renderVideo } = await import("./video.js");
+    const { renderVideo, videoConfig } = await import("./video.js");
+    const config = await videoConfig(format, resolution);
+    ctrl.signal.throwIfAborted();
     await out.loadSmall();
     const video = await renderVideo(
       total,
@@ -1072,13 +1077,14 @@ $("video").onclick = async () => {
         await out.draw(canvas, sample.state, () => !ctrl.signal.aborted);
       },
       ctrl.signal,
-      (i, n) => message("Rendering " + i + " / " + n + " frames…", true),
+      (i, n) => message(`Rendering ${config.height}p · ${i} / ${n} frames…`, true),
       format,
       dna ? makeScore : undefined,
+      config,
     );
     ctrl.signal.throwIfAborted();
     download(video, "genome-grid-" + id + "." + format);
-    message("Video rendered.");
+    message(`Video rendered at ${config.width} × ${config.height}.`);
   } catch (e) {
     if (!ctrl.signal.aborted) fail(e);
   } finally {
