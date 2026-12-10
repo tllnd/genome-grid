@@ -85,33 +85,47 @@ export function packVideo(chunks, w, h, duration) {
     type: "video/webm",
   });
 }
-export async function renderVideo(seconds, draw, signal, progress) {
+export async function renderVideo(
+  seconds,
+  draw,
+  signal,
+  progress,
+  format = "webm",
+) {
+  const mp4 = format === "mp4";
   const w = 1920,
     h = 1080,
     fps = 30,
     config = {
-      codec: "vp8",
+      codec: mp4 ? "avc1.420028" : "vp8",
+      ...(mp4 && { avc: { format: "avc" } }),
       width: w,
       height: h,
       bitrate: 9000000,
       framerate: fps,
     };
-  if (
-    !globalThis.VideoEncoder ||
-    !(await VideoEncoder.isConfigSupported(config)).supported
-  )
+  if (!globalThis.VideoEncoder)
     throw new Error(
-      "This browser lacks VP8 video export. Open the saved path in a browser with a VP8 WebCodecs encoder.",
+      "Video export requires a browser with WebCodecs on HTTPS or localhost.",
+    );
+  if (!(await VideoEncoder.isConfigSupported(config)).supported)
+    throw new Error(
+      mp4
+        ? "H.264 export is unavailable in this browser. Choose WebM or try another browser."
+        : "VP8 export is unavailable in this browser. Choose MP4 or try another browser.",
     );
   const canvas = document.createElement("canvas");
   canvas.dataset.exportSize = w + "," + h;
   let failure;
   const chunks = [];
   const encoder = new VideoEncoder({
-    output: (chunk) => {
+    output: (chunk, metadata) => {
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
-      chunks.push({ data, time: chunk.timestamp, key: chunk.type === "key" });
+      const sample = { data, time: chunk.timestamp, key: chunk.type === "key" };
+      if (mp4 && metadata?.decoderConfig?.description)
+        sample.description = new Uint8Array(metadata.decoderConfig.description);
+      chunks.push(sample);
     },
     error: (e) => {
       failure = e;
@@ -142,6 +156,13 @@ export async function renderVideo(seconds, draw, signal, progress) {
     }
     await encoder.flush();
     if (failure) throw failure;
+    signal.throwIfAborted();
+    if (mp4) {
+      if (chunks.length !== count)
+        throw new Error("The H.264 encoder dropped frames.");
+      const { packMp4 } = await import("./mp4.js");
+      return packMp4(chunks, w, h, fps);
+    }
     return packVideo(chunks, w, h, seconds * 1000);
   } finally {
     if (encoder.state !== "closed") encoder.close();

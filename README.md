@@ -50,11 +50,19 @@ go run tools/prepare.go -bundle hg38 /path/to/aws-hg38.2bit /path/to/self-hosted
 
 ## Flights
 
-Keyframes store the assembly, camera, chromosome, anchor, zoom, row width, palette, motif and selected interval. Saving partway through an approach preserves that point in the replay and exported video. Paths can be reordered, saved as JSON and reopened. Video export renders each frame at 1920 × 1080 and 30 fps, waits for reference data, and writes a silent VP8 WebM. Export requires a browser with a WebCodecs VP8 encoder. Flights support 60 keyframes and video exports up to two minutes. Exports use the local browser.
+Keyframes store the assembly, camera, chromosome, anchor, zoom, row width, palette, motif and selected interval. Saving partway through an approach preserves that point in the replay and exported video. Paths can be reordered, saved as JSON and reopened. Flights support up to 60 keyframes.
+
+Add at least two keyframes, choose **MP4 (H.264)** or **WebM (VP8)** under **Video format**, then click **Export video**. Both formats produce a silent 1920 × 1080 video at 30 fps, up to two minutes long. Each frame waits for its reference data before encoding. Export runs locally and requires browser WebCodecs support for the selected codec.
+
+This FFmpeg command converts a previously exported WebM at its original resolution.
+
+```sh
+ffmpeg -i input.webm -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart output.mp4
+```
 
 ## Checks
 
-Run `node --test tools/reference.test.mjs` for catalog assets, sequence aliases, coordinate boundaries, masks, cross-block motifs, flight interpolation, the zoom threshold, and independently sourced reference intervals. Run browser checks on the served page for interaction, external reference access, local storage and video playback.
+Run `node --test tools/*.test.mjs` for catalog assets, sequence aliases, coordinate boundaries, masks, cross-block motifs, flight interpolation, the zoom threshold, independently sourced reference intervals, and MP4 sample tables. Run browser checks on the served page for interaction, external reference access, local storage and video playback.
 
 On December 10, 2026, Chrome 155 on an M3 Pro MacBook Pro loaded a cold direct link to the human arena in 0.66 seconds at a 1920 × 1080 viewport with simulated 10 Mbps bandwidth and 80 ms latency. During a 125-frame arena camera movement, the median frame interval was 16.7 ms and the 95th percentile was 16.8 ms. These measurements cover the local static server and arena movement. These earlier timings predate the terminal menu and AWS mirror.
 

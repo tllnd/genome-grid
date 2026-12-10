@@ -164,9 +164,14 @@
             <div id="flight-actions" hidden>
               <label for="duration">Seconds per transition</label
               ><input id="duration" type="number" value="3" min="1" max="15" />
+              <label for="video-format">Video format</label>
+              <select id="video-format">
+                <option value="mp4">MP4 (H.264)</option>
+                <option value="webm">WebM (VP8)</option>
+              </select>
               <div class="pairs">
                 <button id="play">Replay</button
-                ><button id="video">Video</button>
+                ><button id="video">Export video</button>
               </div>
               <button id="save" class="text-btn">Download path ↓</button>
             </div>

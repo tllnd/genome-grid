@@ -503,7 +503,8 @@ function stop(keepZoomTarget = false) {
     cancelFlight.abort();
     cancelFlight = null;
     $("play").textContent = "Replay";
-    $("video").textContent = "Video";
+    $("video").textContent = "Export video";
+    $("video-format").disabled = false;
   }
 }
 async function render(sample) {
@@ -1035,9 +1036,11 @@ $("video").onclick = async () => {
   cancelFlight = ctrl;
   const out = new View(ref),
     stops = clone(frames),
-    id = ref.id;
+    id = ref.id,
+    format = $("video-format").value;
   ctrl.signal.addEventListener("abort", () => out.clear(), { once: true });
   $("video").textContent = "Cancel";
+  $("video-format").disabled = true;
   message("Preparing video…", true);
   try {
     const { renderVideo } = await import("./video.js");
@@ -1051,9 +1054,10 @@ $("video").onclick = async () => {
       },
       ctrl.signal,
       (i, n) => message("Rendering " + i + " / " + n + " frames…", true),
+      format,
     );
     ctrl.signal.throwIfAborted();
-    download(video, "genome-grid-" + id + ".webm");
+    download(video, "genome-grid-" + id + "." + format);
     message("Video rendered.");
   } catch (e) {
     if (!ctrl.signal.aborted) fail(e);
