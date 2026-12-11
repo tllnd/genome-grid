@@ -1,4 +1,4 @@
-import { BASES, clamp } from "./reference.mjs";
+import { BASES, clamp, number } from "./reference.mjs";
 const ink = "#c9d6cb";
 export function surface(canvas) {
   // Use the same flight geometry at both export sizes. Canvas draws text,
@@ -19,7 +19,7 @@ export function surface(canvas) {
   }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
-  return { ctx, w, h };
+  return { ctx, w, h, fullBleed: canvas.dataset.fullBleed === "true" };
 }
 function background(ctx, w, h) {
   const g = ctx.createRadialGradient(
@@ -113,7 +113,7 @@ function drawGround(ctx, w, h, yaw) {
 }
 // Project the panel centers in camera space. A local affine transform keeps the
 // small, flat panels inexpensive to render on the same canvas used for video.
-export function projectPanels(w, h, ref, state, visibleOnly = true) {
+export function projectPanels(w, h, ref, state, visibleOnly = true, fullBleed = false) {
   const camera = state.camera;
   const cols = Math.min(ref.chromosomes.length, w / h < 1 ? 5 : 8),
     rows = Math.ceil(ref.chromosomes.length / cols);
@@ -160,18 +160,27 @@ export function projectPanels(w, h, ref, state, visibleOnly = true) {
   const approach = camera.approach;
   const target = approach && panels.find((p) => p.c.name === approach.chr);
   if (target) {
-    const g = geometry(w, h, target.c.length, {
+    const fitted = {
       ...state,
       pos: approach.pos,
       span: target.c.length,
-    });
-    const t = approach.progress,
-      left = target.x,
-      top = target.y;
-    const sx = (g.pw / target.w) ** t,
-      sy = (g.ph / target.h) ** t;
-    const x = left + (g.left + g.pw / 2 - left) * t,
-      y = top + (g.top + g.ph / 2 - top) * t;
+      matrixAnchor: approach.anchor,
+    };
+    const g = geometry(w, h, target.c.length, fitted, fullBleed);
+    const t = approach.progress;
+    const left = target.x, top = target.y;
+    const sx = (g.pw / target.w) ** t, sy = (g.ph / target.h) ** t;
+    const a = approach.anchor;
+    const pw = target.w * sx, ph = target.h * sy;
+    const cell = a ? a.base / g.bin : 0;
+    const endU = a ? (cell % g.wrap - g.x0) / g.nx : 0.5;
+    const endV = a ? (Math.floor(cell / g.wrap) + a.rowFraction - g.y0) / g.ny : 0.5;
+    const u = a ? a.posterU + (endU - a.posterU) * t : 0.5;
+    const v = a ? a.posterV + (endV - a.posterV) * t : 0.5;
+    const x = a ? g.left + (a.u + (endU - a.u) * t) * g.pw + (0.5 - u) * pw
+      : left + (g.left + g.pw / 2 - left) * t;
+    const y = a ? g.top + (a.v + (endV - a.v) * t) * g.ph + (0.5 - v) * ph - target.skew * sy * (1 - t) * u
+      : top + (g.top + g.ph / 2 - top) * t;
     for (const p of panels) {
       p.x = x + (p.x - left) * sx;
       p.y = y + (p.y - top) * sy;
@@ -179,6 +188,13 @@ export function projectPanels(w, h, ref, state, visibleOnly = true) {
       p.h *= sy;
       p.skew *= sy * (1 - t);
     }
+    // Both textures share the border. Place the two versions of the
+    // genomic anchor at the same local point inside that border.
+    if (a) target.poster = { sourceU: a.posterU, sourceV: a.posterV, u, v };
+    if (t >= 0.45) target.detail = {
+      alpha: clamp((t - 0.45) / 0.55, 0, 1),
+      geometry: a ? projectMatrixAnchor(g, { ...a, u, v }) : g,
+    };
   }
   return panels
     .filter(
@@ -200,14 +216,28 @@ export function hitPanel(panels, x, y, labels = false) {
   }
   return null;
 }
-export function travelDistance(w, h, p, state) {
-  const g = geometry(w, h, p.c.length, { ...state, span: p.c.length });
+export function travelDistance(w, h, p, state, fullBleed) {
+  const g = geometry(w, h, p.c.length, { ...state, span: p.c.length }, fullBleed);
   return Math.max(0.35, Math.log(Math.max(g.pw / p.w, g.ph / p.h)));
 }
-export function arena(canvas, ref, textures, state) {
-  const { ctx, w, h } = surface(canvas);
+function paintPoster(ctx, texture, p) {
+  if (!p.poster) {
+    ctx.drawImage(texture, 0, 0, p.w, p.h);
+    return;
+  }
+  const { sourceU, sourceV, u, v } = p.poster;
+  const split = (n, fraction) => [0, n * clamp(fraction, 0.001, 0.999), n];
+  const sx = split(texture.width, sourceU), sy = split(texture.height, sourceV);
+  const dx = split(p.w, u), dy = split(p.h, v);
+  for (let x = 0; x < 2; x++)
+    for (let y = 0; y < 2; y++)
+      ctx.drawImage(texture, sx[x], sy[y], sx[x + 1] - sx[x], sy[y + 1] - sy[y],
+        dx[x], dy[y], dx[x + 1] - dx[x], dy[y + 1] - dy[y]);
+}
+export function arena(canvas, ref, textures, state, detail) {
+  const { ctx, w, h, fullBleed } = surface(canvas);
   drawGround(ctx, w, h, state.camera.yaw);
-  const panels = projectPanels(w, h, ref, state);
+  const panels = projectPanels(w, h, ref, state, true, fullBleed);
   for (const p of panels) {
     ctx.save();
     ctx.translate(p.x - p.w / 2, p.y - p.h / 2);
@@ -223,7 +253,21 @@ export function arena(canvas, ref, textures, state) {
       p.w * (canvas.width / w) < texture.width &&
       p.h * (canvas.height / h) < texture.height;
     if (ctx.imageSmoothingEnabled) ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(texture, 0, 0, p.w, p.h);
+    paintPoster(ctx, texture, p);
+    if (p.detail && detail) {
+      const { geometry: g, alpha } = p.detail;
+      const img = detail(p.c, g);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, p.w, p.h);
+      ctx.clip();
+      ctx.scale(p.w / g.pw, p.h / g.ph);
+      ctx.globalAlpha = alpha;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, (g.colStart - g.x0) * g.sx, (g.first - g.y0) * g.sy,
+        (g.colEnd - g.colStart) * g.sx, (g.last - g.first) * g.sy);
+      ctx.restore();
+    }
     ctx.strokeStyle = "#d8e8ce8a";
     ctx.strokeRect(0, 0, p.w, p.h);
     ctx.fillStyle = ink;
@@ -233,51 +277,68 @@ export function arena(canvas, ref, textures, state) {
   }
   return panels;
 }
-export function geometry(w, h, length, state) {
-  const top = 58,
-    bottom = 38,
-    left = Math.min(34, w * 0.05),
+export function geometry(w, h, length, state, fullBleed = false) {
+  const top = fullBleed ? 0 : 58,
+    bottom = fullBleed ? 0 : 38,
+    left = fullBleed ? 0 : Math.min(34, w * 0.05),
     pw = Math.max(1, w - 2 * left),
     ph = Math.max(1, h - top - bottom);
   const wrap = state.rows,
     span = clamp(state.span, 16, length);
-  const typical = (wrap * wrap * ph) / pw;
-  const bin = Math.max(1, 2 ** Math.floor(Math.log2(span / typical)));
-  const sx = span < typical ? Math.sqrt((pw * ph) / span) : pw / wrap;
-  const sy = span < typical ? sx : (ph * wrap * bin) / span;
+  const rowCellSize = pw / wrap,
+    squareRowSpan = (wrap * wrap * ph) / pw;
+  const bin = Math.max(1, 2 ** Math.floor(Math.log2(span / squareRowSpan)));
+  // A short chromosome can fit vertically before its entire row fits across.
+  // Once all its rows are visible, the remaining zoom reveals more columns.
+  let sx = span < squareRowSpan
+    ? Math.min(Math.sqrt((pw * ph) / span), rowCellSize * (length / span))
+    : rowCellSize;
+  let sy = span < squareRowSpan ? sx : (ph * wrap * bin) / span;
   const focus = Math.floor(state.pos / bin);
-  const totalRows = Math.ceil(length / (bin * wrap)),
-    nx = pw / sx,
-    ny = ph / sy;
-  const x0 = clamp((focus % wrap) + 0.5 - nx / 2, 0, Math.max(0, wrap - nx));
-  const y0 = clamp(
+  const totalRows = Math.ceil(length / (bin * wrap));
+  const columns = Math.min(wrap, Math.ceil(length / bin));
+  if (fullBleed) {
+    sx = Math.max(sx, pw / columns);
+    sy = Math.max(sy, ph / totalRows);
+  }
+  const nx = pw / sx, ny = ph / sy;
+  let x0 = clamp((focus % wrap) + 0.5 - nx / 2, 0, Math.max(0, wrap - nx));
+  let y0 = clamp(
     Math.floor(focus / wrap) + 0.5 - ny / 2,
     0,
     Math.max(0, totalRows - ny),
   );
-  const first = Math.floor(y0),
-    last = Math.min(totalRows, Math.ceil(y0 + ny));
-  return {
-    top,
-    left,
-    pw,
-    ph,
-    bin,
-    sx,
-    sy,
-    x0,
-    y0,
-    first,
-    last,
-    wrap,
-    start: first * wrap * bin,
-    end: Math.min(length, last * wrap * bin),
-    length,
+  const g = { top, left, pw, ph, bin, sx, sy, x0, y0, wrap, nx, ny, length,
+    fullRowSpan: Math.min(length, squareRowSpan), columns, totalRows, fullBleed };
+  return projectMatrixAnchor(g, state.matrixAnchor, fullBleed);
+}
+function projectMatrixAnchor(g, anchor, bounded = false) {
+  let { x0, y0 } = g;
+  if (anchor) {
+    const { base, rowFraction, u, v } = anchor;
+    const cell = base / g.bin;
+    x0 = cell % g.wrap - u * g.nx;
+    y0 = Math.floor(cell / g.wrap) + rowFraction - v * g.ny;
+  }
+  if (bounded) {
+    x0 = clamp(x0, 0, Math.max(0, g.columns - g.nx));
+    y0 = clamp(y0, 0, Math.max(0, g.totalRows - g.ny));
+  }
+  const first = clamp(Math.floor(y0), 0, g.totalRows - 1);
+  const last = clamp(Math.ceil(y0 + g.ny), first + 1, g.totalRows);
+  // The regular camera can cross a row seam to keep the pointed base fixed
+  // when a zoom changes the bin size. Read the adjacent cells in sequence
+  // order to fill that part of the window.
+  const colStart = Math.floor(x0);
+  const colEnd = Math.max(colStart + 1, Math.ceil(x0 + g.nx));
+  return { ...g, x0, y0, first, last, colStart, colEnd,
+    start: clamp((first * g.wrap + colStart) * g.bin, 0, g.length - 1),
+    end: clamp(((last - 1) * g.wrap + colEnd) * g.bin, 1, g.length),
   };
 }
-export function intervalSpan(w, h, length, state, start, end) {
+export function intervalSpan(w, h, length, state, start, end, fullBleed) {
   if (end - start === 1) return Math.min(length, 700);
-  const g = geometry(w, h, length, state);
+  const g = geometry(w, h, length, state, fullBleed);
   const columns =
     Math.floor(start / g.wrap) === Math.floor((end - 1) / g.wrap)
       ? end - start
@@ -291,10 +352,24 @@ export function intervalSpan(w, h, length, state, start, end) {
   return clamp(span, 64, length);
 }
 export function point(g, x, y) {
-  const row = clamp(Math.floor((y - g.top) / g.sy + g.y0), g.first, g.last - 1);
-  const col = clamp(Math.floor((x - g.left) / g.sx + g.x0), 0, g.wrap - 1);
+  const row = clamp(Math.floor((y - g.top) / g.sy + g.y0), 0, Math.ceil(g.length / (g.wrap * g.bin)) - 1);
+  const col = clamp(Math.floor((x - g.left) / g.sx + g.x0), g.colStart, g.colEnd - 1);
   return clamp((row * g.wrap + col) * g.bin, 0, g.length - 1);
 }
+
+// Cell offsets can be fractional when a genomic boundary falls inside a bin.
+export function* intervalRows(g, start, end, left = g.x0, right = g.x0 + g.nx) {
+  const first = Math.max(g.first, Math.floor((start - right) / g.wrap) + 1);
+  const last = Math.min(g.last, Math.ceil((end - left) / g.wrap));
+  for (let row = first; row < last; row++) {
+    const rowStart = start - row * g.wrap;
+    const rowEnd = end - row * g.wrap;
+    const lo = Math.max(left, rowStart);
+    const hi = Math.min(right, rowEnd);
+    if (hi > lo) yield { row, lo, hi, starts: lo === rowStart, ends: hi === rowEnd };
+  }
+}
+
 export function matrix(canvas, g, texture, state, data, mask) {
   const { ctx, w, h } = surface(canvas);
   ctx.fillStyle = "#13211e";
@@ -307,7 +382,8 @@ export function matrix(canvas, g, texture, state, data, mask) {
     y = g.top + (g.first - g.y0) * g.sy;
   if (texture) {
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(texture, x, y, g.wrap * g.sx, (g.last - g.first) * g.sy);
+    ctx.drawImage(texture, x + g.colStart * g.sx, y,
+      (g.colEnd - g.colStart) * g.sx, (g.last - g.first) * g.sy);
   }
   if (texture && g.bin === 1 && data?.bases && g.sx >= 14) {
     ctx.font =
@@ -321,11 +397,7 @@ export function matrix(canvas, g, texture, state, data, mask) {
       return 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#15211b" : "#f8fbef";
     });
     for (let row = g.first; row < g.last; row++)
-      for (
-        let col = Math.floor(g.x0);
-        col < Math.min(g.wrap, Math.ceil(g.x0 + g.pw / g.sx));
-        col++
-      ) {
+      for (let col = g.colStart; col < g.colEnd; col++) {
         const idx = row * g.wrap + col;
         if (idx >= g.length) break;
         const k = idx - data.start,
@@ -339,18 +411,14 @@ export function matrix(canvas, g, texture, state, data, mask) {
         );
       }
   }
-  if (state.selection) {
-    const [a, b] = state.selection,
-      first = Math.max(g.first, Math.floor(a / (g.wrap * g.bin))),
-      last = Math.min(g.last - 1, Math.floor((b - 1) / (g.wrap * g.bin)));
+  if (state.selection && state.showSelectionFrame) {
+    const [a, b] = state.selection;
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1.5;
-    for (let r = first; r <= last; r++) {
-      const lo = Math.max(0, Math.floor(a / g.bin) - r * g.wrap),
-        hi = Math.min(g.wrap, Math.ceil(b / g.bin) - r * g.wrap);
+    for (const { row, lo, hi } of intervalRows(g, Math.floor(a / g.bin), Math.ceil(b / g.bin), g.colStart, g.colEnd)) {
       ctx.strokeRect(
         x + lo * g.sx,
-        y + (r - g.first) * g.sy,
+        y + (row - g.first) * g.sy,
         Math.max(1, (hi - lo) * g.sx),
         Math.max(1, g.sy),
       );
@@ -362,4 +430,70 @@ export function matrix(canvas, g, texture, state, data, mask) {
     ctx.font = "13px ui-monospace,monospace";
     ctx.fillText("Loading reference…", g.left, h / 2);
   }
+}
+
+export function drawGeneOutlines(canvas, g, genes) {
+  if (!g || !genes.length) return;
+  const ctx = canvas.getContext("2d");
+  const left = g.left, right = left + g.pw;
+  const top = g.top, bottom = top + g.ph;
+  const endpoints = [];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, g.pw, g.ph);
+  ctx.clip();
+  ctx.beginPath();
+  const inset = Math.min(2, g.sy / 4);
+  for (const [start, end] of genes) {
+    for (const { row, lo, hi, starts, ends } of intervalRows(g, start / g.bin, end / g.bin)) {
+      const x0 = left + (lo - g.x0) * g.sx;
+      const x1 = left + (hi - g.x0) * g.sx;
+      const y0 = top + (row - g.y0) * g.sy + inset;
+      const y1 = y0 + g.sy - 2 * inset;
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y0);
+      ctx.moveTo(x0, y1);
+      ctx.lineTo(x1, y1);
+      if (starts) {
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0, y1);
+        endpoints.push({ x: x0, y: (y0 + y1) / 2, start: true, coord: start + 1 });
+      }
+      if (ends) {
+        ctx.moveTo(x1, y0);
+        ctx.lineTo(x1, y1);
+        endpoints.push({ x: x1, y: (y0 + y1) / 2, start: false, coord: end });
+      }
+    }
+  }
+  ctx.strokeStyle = "#10211a";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = "#d6f2bd";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.font = "600 11px ui-monospace, monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const labels = [];
+  for (const { x, y, start, coord } of endpoints) {
+    if (y < top || y >= bottom) continue;
+    const text = (start ? "Start " : "End ") + number(coord);
+    const width = Math.ceil(ctx.measureText(text).width) + 10;
+    const before = x - width - 5, after = x + 5;
+    const cy = clamp(y, top + 9, bottom - 9);
+    for (const cx of start ? [before, after] : [after, before]) {
+      if (cx < left || cx + width > right ||
+          labels.some((label) => Math.abs(cy - label.y) < 18 &&
+            cx < label.right + 3 && cx + width + 3 > label.left)) continue;
+      ctx.fillStyle = "#10211a";
+      ctx.fillRect(cx, cy - 8, width, 16);
+      ctx.fillStyle = "#d6f2bd";
+      ctx.fillText(text, cx + 5, cy);
+      labels.push({ left: cx, right: cx + width, y: cy });
+      break;
+    }
+  }
+  ctx.restore();
 }

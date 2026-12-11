@@ -82,6 +82,15 @@ export class View {
         Math.floor(bin / 2),
     );
   }
+  posterAnchor(panel, position, colors) {
+    const texture = this.posters(colors)[panel.i];
+    const bin = panel.c.posterBases ? 1 : panel.c.tiny ? FINE : COARSE;
+    const cell = Math.floor(position / bin);
+    return {
+      posterU: (cell % texture.width + 0.5) / texture.width,
+      posterV: (Math.floor(cell / texture.width) + 0.5) / texture.height,
+    };
+  }
   async loadSmall() {
     const small = this.ref.chromosomes.filter((c) => c.coarse.length / 4 < 36);
     await Promise.all(
@@ -141,6 +150,8 @@ export class View {
       g.wrap,
       g.first,
       g.last,
+      g.colStart,
+      g.colEnd,
       state.colors.join(""),
       state.motif,
     ].join("/");
@@ -158,10 +169,13 @@ export class View {
     }
     this.rasterKey = key;
     let lastSummaryBin = -1, summaryColor;
-    const img = tile(g.wrap, g.last - g.first, (i) => {
-      const pos = g.start + i * g.bin,
+    const columns = g.colEnd - g.colStart;
+    const img = tile(columns, g.last - g.first, (i) => {
+      const row = g.first + Math.floor(i / columns);
+      const col = g.colStart + i % columns;
+      const pos = (row * g.wrap + col) * g.bin,
         end = Math.min(c.length, pos + g.bin);
-      if (pos >= end) return null;
+      if (pos < 0 || pos >= end) return null;
       if (!data.bases) {
         // Both bin sizes are aligned powers of two. Smaller cells within a
         // summary share its color, and larger cells always start a new bin.
@@ -190,14 +204,21 @@ export class View {
     const { img } = this.raster(c, g, state, data);
     matrix(canvas, g, img, state, data, null);
   }
-  drawArena(canvas, state) {
-    return arena(canvas, this.ref, this.posters(state.colors), state);
+  drawArena(canvas, state, detail) {
+    return arena(canvas, this.ref, this.posters(state.colors), state, detail);
   }
   async draw(canvas, state, stillCurrent) {
     if (!state.chr) {
-      const panels = this.drawArena(canvas, state);
-      const a = state.camera.approach,
-        p = a && panels.find((p) => p.c.name === a.chr);
+      const a = state.camera.approach;
+      let painted;
+      const panels = this.drawArena(canvas, state, (c, g) => {
+        const cached = this.data;
+        painted = cached?.key.startsWith(c.name + "/") &&
+          (!cached.bases || (cached.start <= g.start && cached.start + cached.bases.length >= g.end))
+          ? cached : { key: c.name + "/loading", source: c.coarse, res: COARSE };
+        return this.raster(c, g, state, painted).img;
+      });
+      const p = a && panels.find((p) => p.c.name === a.chr);
       const result = {
         panels,
         scale:
@@ -209,49 +230,19 @@ export class View {
           ? "Approaching " + (p?.c.label || a.chr)
           : "Drag to look around · Zoom into a " + this.ref.unit,
       };
-      if (!p || a.progress < 0.45) {
+      if (!p?.detail) {
         this.clear();
         return result;
       }
-      const { ctx, w, h } = surface(canvas),
-        c = p.c;
-      const g = geometry(w, h, c.length, {
-        ...state,
-        pos: a.pos,
-        span: c.length,
-      });
-      // The incoming texture uses the exact layout of the first selected frame.
-      // Paint a coarse preview immediately while finer data arrives.
-      const paint = (data) => {
-        const { img } = this.raster(c, g, state, data);
-        ctx.save();
-        ctx.translate(p.x - p.w / 2, p.y - p.h / 2);
-        ctx.transform(1, p.skew / p.w, 0, 1, 0, 0);
-        ctx.scale(p.w / g.pw, p.h / g.ph);
-        ctx.beginPath();
-        ctx.rect(0, 0, g.pw, g.ph);
-        ctx.clip();
-        ctx.globalAlpha = clamp((a.progress - 0.45) / 0.55, 0, 1);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(
-          img,
-          -g.x0 * g.sx,
-          (g.first - g.y0) * g.sy,
-          g.wrap * g.sx,
-          (g.last - g.first) * g.sy,
-        );
-        ctx.restore();
-      };
-      if (!this.data || !this.data.key.startsWith(c.name + "/"))
-        paint({ key: c.name + "/loading", source: c.coarse, res: COARSE });
-      const data = await this.detail(c, g, "");
+      const data = await this.detail(p.c, p.detail.geometry, "");
       if (!stillCurrent()) return null;
-      paint(data);
+      if (data !== painted && (data.res !== painted.res || data.bases || painted.bases))
+        this.drawArena(canvas, state, (c, g) => this.raster(c, g, state, data).img);
       return result;
     }
     const c = this.ref.chromosomes.find((c) => c.name === state.chr);
-    const { w, h } = surface(canvas),
-      g = geometry(w, h, c.length, state);
+    const { w, h, fullBleed } = surface(canvas),
+      g = geometry(w, h, c.length, state, fullBleed);
     const data = await this.detail(c, g, state.motif);
     if (!stillCurrent()) return null;
     const { img, mask } = this.raster(c, g, state, data);

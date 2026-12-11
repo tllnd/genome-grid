@@ -5,7 +5,9 @@ import { BASES, libraryEntries, referencePreview, sequence } from "./reference.m
 export const notes = {
   A: [261.63, "C4"], T: [329.63, "E4"], G: [392, "G4"], C: [440, "A4"],
 };
-const beat = 0.5;
+export const DEFAULT_TEMPO = 120;
+export const WARP_TEMPO = 360;
+export const beatSeconds = (bpm = DEFAULT_TEMPO) => 60 / bpm;
 
 export async function scoreBase(id, ref, state, step, signal) {
   signal.throwIfAborted();
@@ -38,7 +40,7 @@ function instrument(ctx, endTime) {
   }
   master.connect(ctx.destination);
   const echo = ctx.createDelay();
-  echo.delayTime.value = beat * 0.75;
+  echo.delayTime.value = beatSeconds() * 0.75;
   const feedback = ctx.createGain();
   feedback.gain.value = 0.28;
   const pan = ctx.createStereoPanner();
@@ -78,38 +80,65 @@ function instrument(ctx, endTime) {
   };
 }
 
-export function playScore(readBase, showNote, onError) {
+export function playScore(readBase, showNote, onError, { bpm = DEFAULT_TEMPO, onContext } = {}) {
   const ctx = new AudioContext();
   const play = instrument(ctx);
-  const ctrl = new AbortController();
-  let timer;
+  onContext?.(ctx);
+  let timer, lastTime, start, pending, active = false, stopped = false, step = 0;
+  function schedule() {
+    clearTimeout(timer);
+    if (!active || pending || stopped) return;
+    const time = lastTime === undefined ? ctx.currentTime : lastTime + beatSeconds(bpm);
+    timer = setTimeout(() => tick().catch(failed), Math.max(0, time - ctx.currentTime - 0.035) * 1000);
+  }
+  async function tick() {
+    const request = new AbortController();
+    const target = lastTime === undefined ? ctx.currentTime : lastTime + beatSeconds(bpm);
+    pending = request;
+    try {
+      const note = await readBase(step, Math.max(0, target - start), request.signal);
+      if (request.signal.aborted) return;
+      lastTime = Math.max(target, ctx.currentTime + 0.006);
+      play(note.base, step++, lastTime);
+      showNote(note);
+    } catch (error) {
+      if (!request.signal.aborted) failed(error);
+    } finally {
+      if (pending === request) {
+        pending = null;
+        schedule();
+      }
+    }
+  }
   async function run() {
     await ctx.resume();
-    let time = ctx.currentTime + 0.04;
-    let step = 0;
-    async function tick() {
-      const note = await readBase(step, step * beat, ctrl.signal);
-      if (ctrl.signal.aborted) return;
-      time = Math.max(time, ctx.currentTime + 0.01);
-      play(note.base, step++, time);
-      showNote(note);
-      time += beat;
-      timer = setTimeout(() => tick().catch(failed), Math.max(0, time - ctx.currentTime - 0.06) * 1000);
-    }
-    if (!ctrl.signal.aborted) await tick();
+    start = ctx.currentTime;
+    active = true;
+    schedule();
   }
   function failed(error) {
-    if (!ctrl.signal.aborted) onError(error);
+    if (!stopped) onError(error);
   }
   run().catch(failed);
-  return () => {
-    ctrl.abort();
-    clearTimeout(timer);
-    void ctx.close();
+  return {
+    setTempo(next) {
+      if (bpm === next) return;
+      bpm = next;
+      pending?.abort();
+      pending = null;
+      schedule();
+    },
+    stop() {
+      stopped = true;
+      pending?.abort();
+      clearTimeout(timer);
+      void ctx.close();
+    },
   };
 }
 
-export async function renderScore(seconds, readBase, signal) {
+export async function renderScore(seconds, readBase, signal, bpm = DEFAULT_TEMPO) {
+  const beat = beatSeconds(bpm);
   const sampleRate = 48000;
   const ctx = new OfflineAudioContext(2, Math.round(seconds * sampleRate), sampleRate);
   const play = instrument(ctx, seconds);

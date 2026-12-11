@@ -1,5 +1,7 @@
 import { youtubeSource } from "./youtube.mjs";
-import { notes, playScore } from "./score.mjs";
+import { notes, playScore, DEFAULT_TEMPO, WARP_TEMPO } from "./score.mjs";
+import { secondVoice } from "./voice.mjs";
+import { clamp } from "./reference.mjs";
 
 const soundtracks = {
   spacex: {
@@ -23,48 +25,83 @@ const error = document.getElementById("soundtrack-error");
 const dnaInfo = document.getElementById("dna-info");
 const dnaPitch = document.getElementById("dna-pitch");
 const dnaError = document.getElementById("dna-error");
-let readDna, stopDna;
+const bpm = document.getElementById("dna-bpm");
+const voiceEnabled = document.getElementById("dna-voice");
+const voiceMode = document.getElementById("dna-voice-mode");
+const voiceVolume = document.getElementById("dna-voice-volume");
+let readDna, dna, voice, readWindow, warp = false;
 
-export function setDnaReader(reader) {
+export const getTempo = () => bpm.valueAsNumber || DEFAULT_TEMPO;
+const liveTempo = () => warp ? WARP_TEMPO : getTempo();
+function setTempo() {
+  const speed = liveTempo();
+  document.getElementById("dna-tempo").textContent = speed + " BPM" + (warp ? " · warp" : "");
+  dna?.setTempo(speed);
+}
+bpm.oninput = setTempo;
+export function adjustTempo(delta) {
+  bpm.valueAsNumber = clamp(getTempo() + delta, Number(bpm.min), Number(bpm.max));
+  setTempo();
+}
+export function setWarpTempo(value) {
+  warp = value;
+  setTempo();
+}
+
+function setVoice() {
+  voice?.configure(voiceEnabled.checked ? voiceMode.value : "", voiceVolume.valueAsNumber / 100);
+}
+voiceEnabled.onchange = voiceMode.onchange = voiceVolume.oninput = setVoice;
+
+export function setDnaReader(reader, windowReader) {
   readDna = reader;
+  readWindow = windowReader;
 }
 
 function startDna() {
-  stopDna = playScore(readDna, ({ base, chr, pos }) => {
+  dna = playScore(readDna, ({ base, chr, pos }) => {
     const pitch = notes[base]?.[1] || "rest";
     dnaPitch.textContent = chr + ":" + (pos + 1).toLocaleString("en-US") + " · " + base + " → " + pitch;
   }, () => {
     setOpen(false);
     dnaError.textContent = "DNA audio unavailable. Press play to retry.";
+  }, {
+    bpm: liveTempo(),
+    onContext(ctx) {
+      voice = secondVoice(ctx, readWindow);
+      setVoice();
+    },
   });
 }
 
 export function restartDnaPlayback() {
-  if (stopDna) setOpen(true);
+  if (dna) setOpen(true);
 }
 
 function setOpen(open) {
   panel.querySelector("iframe")?.remove();
-  stopDna?.();
-  stopDna = null;
+  voice?.stop();
+  voice = null;
+  dna?.stop();
+  dna = null;
   dnaPitch.textContent = "";
   dnaError.textContent = "";
-  const dna = select.value === "dna";
+  const isDna = select.value === "dna";
   const preset = soundtracks[select.value];
-  const source = open && !dna && youtubeSource(preset ? preset.url : input.value);
-  if (open && !dna && !source) {
+  const source = open && !isDna && youtubeSource(preset ? preset.url : input.value);
+  if (open && !isDna && !source) {
     error.textContent = "Enter a YouTube video or playlist link.";
     input.setAttribute("aria-invalid", "true");
     input.focus();
     open = false;
   }
-  panel.hidden = !open || dna;
-  dnaInfo.hidden = !dna;
+  panel.hidden = !open || isDna;
+  dnaInfo.hidden = !isDna;
   toggle.title = open ? "Stop soundtrack" : "Play soundtrack";
   toggle.setAttribute("aria-label", toggle.title);
   toggle.setAttribute("aria-pressed", String(open));
   if (!open) return;
-  if (dna) {
+  if (isDna) {
     try {
       startDna();
     } catch {
@@ -86,7 +123,10 @@ function setOpen(open) {
   panel.prepend(frame);
 }
 
-const playing = () => Boolean(stopDna) || !panel.hidden;
+const playing = () => Boolean(dna) || !panel.hidden;
+export function stopSoundtrack() {
+  if (playing()) setOpen(false);
+}
 toggle.onclick = () => setOpen(!playing());
 select.onchange = () => {
   const wasOpen = playing();
@@ -107,6 +147,8 @@ input.onkeydown = (event) => {
     setOpen(true);
   }
 };
+
+setOpen(false);
 
 export function placeSoundtrack(slot) {
   if (controls.parentElement === slot) return;

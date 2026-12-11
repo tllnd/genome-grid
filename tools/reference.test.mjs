@@ -222,6 +222,22 @@ test("coordinate ranges fit the visible matrix including a row wrap", () => {
   }
 });
 
+test("a full row fits at the first suitable zoom on long and short chromosomes", () => {
+  for (const [w, h] of [[1100, 730], [375, 490]]) {
+    for (const length of [248956422, 5386]) {
+      const state = { rows: 340, pos: length - 1, span: 16 };
+      const { fullRowSpan } = geometry(w, h, length, state);
+      assert(fullRowSpan <= length);
+      const fit = geometry(w, h, length, { ...state, span: fullRowSpan });
+      assert.equal(fit.bin, 1);
+      assert(Math.abs(fit.wrap * fit.sx - fit.pw) < 1e-8);
+      assert(fit.x0 < 1e-8);
+      const closer = geometry(w, h, length, { ...state, span: fullRowSpan * 0.99 });
+      assert(closer.wrap * closer.sx > closer.pw);
+    }
+  }
+});
+
 test("each catalog entry ships a valid preview, overview and per-sequence summaries", async () => {
   const entries = await loadLibrary();
   assert.equal(entries.size, 38);

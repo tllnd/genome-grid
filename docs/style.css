@@ -528,6 +528,100 @@ input:not([type="radio"], [type="checkbox"], [type="color"], [type="file"]) {
   top: 18px;
   pointer-events: none;
 }
+#gene-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.discovered-gene {
+  color: #d6f2bd;
+  background: #345440;
+  border-radius: 2px;
+  padding: 0 3px;
+  font-weight: 700;
+}
+#scale { white-space: nowrap; }
+#discovery {
+  position: absolute;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid #b6df92;
+  background: #10231f;
+  color: #d6f2bd;
+  padding: 8px 14px;
+  pointer-events: none;
+}
+#explorer-controls output { display: block; margin: 6px 0; }
+#explorer-top > #explorer-controls {
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 4px;
+}
+.inspector label.check:not([hidden]) { display: flex; gap: 7px; align-items: center; }
+.inspector .check input[type="checkbox"] { width: auto; margin: 0; }
+#explorer-controls details { margin: 12px 0; }
+#annotation-file { max-width: 100%; }
+#dna-info output { white-space: nowrap; }
+#listening-trial { max-width: min(530px, 90vw); }
+#listening-trial .pairs { flex-wrap: wrap; }
+#sequence-spectrum {
+  margin: 16px 0;
+  padding: 11px 0 9px;
+  border-block: 1px solid var(--edge);
+}
+#sequence-spectrum figcaption { font-weight: 650; }
+#spectrum-chart { display: block; width: 100%; height: 117px; }
+.spectrum-legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.spectrum-legend span { border-bottom: 2px solid currentColor; }
+.spectrum-legend .spectrum-a { color: #a63e62; }
+.spectrum-legend .spectrum-c { color: #a56522; }
+.spectrum-legend .spectrum-g { color: #57539e; }
+.spectrum-legend .spectrum-t { color: #4b8177; }
+.exploring .stage { position: fixed; inset: 0; z-index: 10; }
+.explorer-hud-progress,
+.exploring :is(.stage-top, .stage-caption:not(.explorer-active), .view-bar, .inspector > :not(#arena-soundtrack), #soundtrack > :not(#soundtrack-player)) {
+  display: none;
+}
+.exploring .stage-caption.explorer-active {
+  display: grid;
+  gap: 5px;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  bottom: auto;
+  width: max-content;
+  max-width: min(560px, calc(100% - 150px));
+  padding: 9px 12px;
+  border: 1px solid #819a8b66;
+  border-radius: 5px;
+  background: #10221fe8;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.exploring .stage-caption #stage-hint { color: #edf3e9; font-weight: 650; }
+.exploring .stage-caption #gene-label:empty,
+.exploring .stage-caption #scale { display: none; }
+.exploring .explorer-hud-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  font-size: 11px;
+}
+.exploring .stage-tools button:not(#fullscreen) { display: none; }
+.exploring #fullscreen:not(:focus-visible, :hover) { opacity: 0; }
+.exploring #soundtrack-player:not([hidden]) {
+  position: fixed;
+  z-index: 11;
+  right: 12px;
+  bottom: 12px;
+  width: clamp(200px, 34vw, 480px);
+  padding: 4px;
+  background: #10231f;
+  color: white;
+}
+.exploring #soundtrack-player iframe { width: 100%; height: auto; min-height: 200px; aspect-ratio: 16 / 9; }
+.exploring #soundtrack-player a { color: inherit; }
 .stage-top button {
   pointer-events: auto;
 }

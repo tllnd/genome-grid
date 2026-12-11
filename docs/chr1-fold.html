@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chromosome 1 stripes — Genome Grid</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <style>
+      .fold { max-width: 860px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 36px) 40px; }
+      .fold h1 { font: 2.25rem/1.12 Georgia, serif; margin: 0; }
+      .fold p { color: var(--dim); margin: .65rem 0 1rem; }
+      .fold a { text-decoration: underline; }
+      .fold-controls, .fold-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+      .fold-controls input { width: 5.5em; }
+      .fold figure { margin: 1rem 0; }
+      .fold-plot { height: clamp(260px, 63vh, 640px); background: #141822; padding: 12px; }
+      .fold-plot img, .fold-plot canvas {
+        display: block; width: 100%; height: 100%;
+        object-fit: contain; image-rendering: pixelated;
+      }
+      .fold-legend { margin-top: .6rem; font: .875rem var(--mono); }
+      .fold-legend span::before {
+        content: ""; display: inline-block; width: .8em; height: .8em;
+        background: var(--base); margin-right: .25em;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="mast">
+      <a class="brand" href="./"><span class="mark" aria-hidden="true"></span>Genome Grid</a>
+    </header>
+    <main class="fold">
+      <h1>Chromosome 1 stripes</h1>
+      <p>Human T2T-CHM13v2.0 · chr1:123,986,888–124,109,287</p>
+      <div class="fold-controls">
+        <label for="width">Cells per row</label>
+        <input id="width" aria-describedby="cell-scale" type="number" min="8" max="512" value="340" required disabled />
+        <button id="restore" type="button" disabled>Restore 340</button>
+        <span id="cell-scale">1 base per cell</span>
+      </div>
+      <figure>
+        <div class="fold-plot">
+          <img id="original" src="./data/hs1-chr1-fold.png" alt="At 340 bases per row the four colors form near-vertical bands that bend across the figure." />
+          <canvas id="reflow" role="img" aria-label="Chromosome 1 folded at the selected row width" hidden></canvas>
+        </div>
+        <figcaption class="fold-legend">
+          <span style="--base:#3d9348">A</span>
+          <span style="--base:#306bac">C</span>
+          <span style="--base:#f28432">G</span>
+          <span style="--base:#c1352e">T</span>
+        </figcaption>
+      </figure>
+      <p>Read across each row from the left.
+        Try 339 or 341 to see how a single base changes the tilt of the stripes.</p>
+      <p><a href="https://paatai.github.io/vibe-projects/human-dna/index.html">Paata Ivanisvili’s folding demonstration</a>
+        · <a href="https://genome.ucsc.edu/cgi-bin/hgTracks?db=hs1&amp;position=chr1%3A123986888-124109287">Reference interval at UCSC</a></p>
+    </main>
+    <script type="module">
+      const original = document.getElementById("original");
+      const canvas = document.getElementById("reflow");
+      const width = document.getElementById("width");
+      const restore = document.getElementById("restore");
+      await original.decode();
+      canvas.width = original.naturalWidth;
+      canvas.height = original.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(original, 0, 0);
+      // The lossless reference image stores one forward-strand base per pixel.
+      const bases = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      function fold() {
+        const columns = width.valueAsNumber;
+        if (!width.validity.valid) return;
+        const isOriginal = columns === original.naturalWidth;
+        original.hidden = !isOriginal;
+        canvas.hidden = isOriginal;
+        restore.disabled = isOriginal;
+        if (isOriginal) return;
+        canvas.width = columns;
+        canvas.height = Math.ceil(bases.length / 4 / columns);
+        const pixels = ctx.createImageData(canvas.width, canvas.height);
+        pixels.data.set(bases);
+        ctx.putImageData(pixels, 0, 0);
+      }
+      width.disabled = false;
+      width.oninput = fold;
+      restore.onclick = () => {
+        width.value = original.naturalWidth;
+        fold();
+      };
+      fold();
+    </script>
+  </body>
+</html>

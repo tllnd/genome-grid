@@ -8,6 +8,7 @@ import {
   catalog,
   parsePosition,
   referencePreview,
+  sequence,
 } from "./reference.mjs";
 import { paletteGroups, palettes } from "./palettes.mjs";
 import {
@@ -17,17 +18,23 @@ import {
   intervalSpan,
   hitPanel,
   projectPanels,
+  drawGeneOutlines,
 } from "./graphics.js";
-import { zoomStep, pointerLocus } from "./zoom.mjs";
+import { zoomStep, matrixLocus, centerLocus, anchorMatrix, panMatrix } from "./zoom.mjs";
 import { View } from "./view.js";
 import { initial, checked, at } from "./flight.mjs";
-import { placeSoundtrack, setDnaReader, restartDnaPlayback } from "./soundtrack.js";
+import { placeSoundtrack, setDnaReader, restartDnaPlayback, getTempo, setWarpTempo, adjustTempo } from "./soundtrack.js";
 import { scoreBase, renderScore } from "./score.mjs";
+import { explorerControls } from "./explorer.mjs";
+import { playChime, PATTERN_WINDOW, sequenceSpectrum } from "./voice.mjs";
+import { spectrumPlot } from "./spectrum-plot.js";
+import "./trial.js";
 const $ = (id) => document.getElementById(id),
   scene = $("scene"),
   home = $("home"),
   viewer = $("viewer"),
   blendColors = $("blend-colors");
+const spectrum = spectrumPlot($("sequence-spectrum"));
 let ref,
   view,
   state,
@@ -74,6 +81,23 @@ function message(s, persist = false) {
 function fail(e) {
   if (e.name !== "AbortError") message(e.message || String(e), true);
 }
+let discoveryTimer, chimeContext;
+const explorer = explorerControls(() => queue(), (names, sound) => {
+  const notice = $("discovery");
+  notice.textContent = "Discovered " + names.join(", ");
+  notice.hidden = false;
+  clearTimeout(discoveryTimer);
+  discoveryTimer = setTimeout(() => { notice.hidden = true; }, 3000);
+  if (sound && chimeContext?.state === "running") playChime(chimeContext);
+});
+function unlockChime() {
+  if (!$("discovery-chime").checked || !window.AudioContext) return;
+  chimeContext ??= new AudioContext();
+  if (chimeContext.state !== "running") void chimeContext.resume().catch(() => {});
+}
+document.addEventListener("pointerdown", unlockChime);
+document.addEventListener("keydown", unlockChime);
+$("discovery-chime").addEventListener("change", unlockChime);
 function choice(select, values) {
   select.replaceChildren(
     ...values.map(([value, text]) => new Option(text, value)),
@@ -418,16 +442,20 @@ function flightList() {
   );
 }
 async function openRoute() {
+  spectrum.clear();
   const serial = ++route,
     p = param(),
     id = p.get("genome");
   stop();
+  clearPan();
+  if (exploringFullscreen) toggleFullscreen();
   view?.clear();
   version++;
   latest = null;
   ref = null;
   view = null;
   state = null;
+  void explorer.open(null);
   message("");
   placeSoundtrack($(id ? "arena-soundtrack" : "home-soundtrack"));
   $("viewer-header").hidden = !id;
@@ -444,6 +472,7 @@ async function openRoute() {
     const r = await catalog(id);
     if (serial !== route) return;
     ref = r;
+    void explorer.open(ref);
     const blend = p.has("blend") ? p.get("blend") === "1" : blendColors?.checked;
     view = new View(ref, blend);
     state = initial(id, palettes["Field notes"]);
@@ -515,11 +544,14 @@ async function openRoute() {
 let zoomFrame = 0,
   zoomRemaining = 0,
   zoomTarget = null;
-function stop(keepZoomTarget = false) {
+function stopZoom(keepZoomTarget = false) {
   if (zoomFrame) cancelAnimationFrame(zoomFrame);
   zoomFrame = 0;
   zoomRemaining = 0;
   if (!keepZoomTarget) zoomTarget = null;
+}
+function stop(keepZoomTarget = false) {
+  stopZoom(keepZoomTarget);
   activeAnimation++;
   if (cancelFlight) {
     cancelFlight.abort();
@@ -530,22 +562,30 @@ function stop(keepZoomTarget = false) {
     $("video-resolution").disabled = false;
   }
 }
+function updateRowScale(g) {
+  $("row-scale").textContent =
+    `${number(g.bin)} ${g.bin === 1 ? "base" : "bases"} per cell · ${number(g.wrap * g.bin)} bp per row`;
+}
 async function render(sample) {
   if (!visible() || !state || !ref) return;
   const stamp = ++version,
     s = sample?.state || clone(state),
     own = view;
   let loadingTimer;
+  const warpedFrame = warping && Boolean(s.chr);
+  if (warpedFrame) warpStamp = stamp;
   try {
-    if (s.chr)
+    if (s.chr && !warpedFrame)
       loadingTimer = setTimeout(() => {
         if (version !== stamp || !visible()) return;
         const c = ref.chromosomes.find((c) => c.name === s.chr),
-          { w, h } = surface(scene);
-        const g = geometry(w, h, c.length, s);
+          { w, h, fullBleed } = surface(scene);
+        const g = geometry(w, h, c.length, s, fullBleed);
         own.drawOverview(scene, s, c, g);
+        updateRowScale(g);
         latest = null;
         $("stage-hint").textContent = c.name + " · Loading interval…";
+        drawGeneOutlines(scene, g, explorer.draw(s.chr, centerLocus(g, true), g, false));
         $("scale").textContent = "65,536 bp / summary";
       }, 100);
     const result = await own.draw(
@@ -555,11 +595,13 @@ async function render(sample) {
     );
     if (!result || stamp !== version) return;
     latest = result;
-    $("stage-hint").textContent = result.hint;
+    const center = result.g ? centerLocus(result.g, true) : null;
+    if (!exploringFullscreen) spectrum.update(patternSource(s, center));
+    $("stage-hint").textContent = center === null
+      ? result.hint : s.chr + ":" + number(center + 1);
     $("scale").textContent = result.scale;
-    $("row-label").textContent = result.exact
-      ? "Bases per row"
-      : "Cells per row";
+    if (result.g) updateRowScale(result.g);
+    drawGeneOutlines(scene, result.g, explorer.draw(s.chr, center, result.g, result.exact));
     $("motif-info").textContent = !s.motif
       ? ""
       : result.exact
@@ -577,6 +619,8 @@ async function render(sample) {
       ctx.fillRect(0, 0, w, h);
       $("stage-hint").textContent = "Reference unavailable";
       $("scale").textContent = "";
+      explorer.clearView();
+      $("row-scale").textContent = "";
       message(
         "Could not load this reference interval. Click the canvas to retry.",
         true,
@@ -585,9 +629,22 @@ async function render(sample) {
     }
   } finally {
     clearTimeout(loadingTimer);
+    if (warpStamp === stamp) {
+      warpStamp = 0;
+      if (warpPending) {
+        warpPending = false;
+        queue();
+      }
+    }
   }
 }
-function queue() {
+let warpStamp = 0, warpPending = false;
+function queue(fromPan = false) {
+  if (fromPan && warping && warpStamp === version && warpStamp) {
+    warpPending = true;
+    return;
+  }
+  warpPending = false;
   version++;
   if (dirty) return;
   dirty = true;
@@ -623,20 +680,30 @@ function animate(next) {
   requestAnimationFrame(step);
 }
 function selectChr(name, pos, span, selection = null) {
+  clearPan();
   const c = ref.chromosomes.find((v) => v.name === name);
   const { approach, ...camera } = state.camera;
   if (!c) {
     animate({ ...state, camera, chr: null, selection: null });
     return;
   }
-  animate({
+  const next = {
     ...state,
     chr: name,
     camera,
+    matrixAnchor: undefined,
     pos: clamp(Math.floor(pos ?? c.length / 2), 0, c.length - 1),
     span: clamp(span ?? c.length, 16, c.length),
     selection,
-  });
+    showSelectionFrame: true,
+  };
+  if (pos !== undefined) {
+    const { w, h, fullBleed } = surface(scene);
+    const g = geometry(w, h, c.length, next, fullBleed);
+    anchorMatrix(next, g, { base: next.pos + 0.5, rowFraction: 0.5 },
+      g.left + g.pw / 2, g.top + g.ph / 2);
+  }
+  animate(next);
 }
 $("chrom").onchange = (e) => selectChr(e.target.value);
 $("arena-btn").onclick = () => selectChr("");
@@ -644,12 +711,12 @@ $("jump").onsubmit = (e) => {
   e.preventDefault();
   try {
     const { c, start, end } = parsePosition($("coord").value, ref.chromosomes);
-    const { w, h } = surface(scene);
+    const { w, h, fullBleed } = surface(scene);
     message("");
     selectChr(
       c.name,
       (start + end - 1) / 2,
-      intervalSpan(w, h, c.length, state, start, end),
+      intervalSpan(w, h, c.length, state, start, end, fullBleed),
       [start, end],
     );
   } catch (e) {
@@ -659,10 +726,32 @@ $("jump").onsubmit = (e) => {
 $("scheme").onchange = (e) =>
   change({ ...state, colors: [...palettes[e.target.value]] });
 function width(n) {
-  if (!Number.isFinite(n)) return;
-  change({ ...state, rows: clamp(Math.round(n), 8, 512) });
+  if (!state?.chr || !Number.isFinite(n)) return;
+  const next = { ...state, rows: clamp(Math.round(n), 8, 512) };
+  if (next.rows === state.rows) {
+    $("rows").value = state.rows;
+    return;
+  }
+  const { w, h, fullBleed } = surface(scene);
+  const old = geometry(w, h, currentChrom().length, state, fullBleed);
+  if (!next.matrixAnchor)
+    anchorMatrix(next, old, matrixLocus(old, old.left + old.pw / 2, old.top + old.ph / 2),
+      old.left + old.pw / 2, old.top + old.ph / 2);
+  const { fullRowSpan } = geometry(w, h, currentChrom().length, next, fullBleed);
+  if (next.span < fullRowSpan) {
+    next.span = fullRowSpan;
+    next.showSelectionFrame = false;
+  }
+  next.pos = centerLocus(geometry(w, h, currentChrom().length, next, fullBleed));
+  change(next);
 }
 $("rows").onchange = (e) => width(e.target.valueAsNumber);
+$("rows").onkeydown = (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    width(e.target.valueAsNumber);
+  }
+};
 $("row-less").onclick = () => width(state.rows - 1);
 $("row-more").onclick = () => width(state.rows + 1);
 $("motif").oninput = (e) => {
@@ -689,7 +778,7 @@ $("copy").onclick = async () => {
     message("View link is in the address bar.");
   }
 };
-function zoom(factor, x, y) {
+function zoom(factor, x, y, origin) {
   if (
     !state ||
     (!state.chr && !view?.panels) ||
@@ -697,7 +786,8 @@ function zoom(factor, x, y) {
     factor <= 0
   )
     return;
-  const { w, h } = surface(scene);
+  state.showSelectionFrame = false;
+  const { w, h, fullBleed } = surface(scene);
   const centered = x === undefined;
   x ??= w / 2;
   y ??= h / 2;
@@ -706,24 +796,28 @@ function zoom(factor, x, y) {
   // instant the inspector switches from the arena to the chromosome.
   if (
     !zoomTarget ||
-    Math.hypot(x - zoomTarget.x, y - zoomTarget.y) > 5 ||
+    (!origin && (x !== zoomTarget.x || y !== zoomTarget.y)) ||
     zoomTarget.centered !== centered
   ) {
-    const roomPanels = projectPanels(w, h, ref, state);
+    const roomPanels = projectPanels(w, h, ref, state, true, fullBleed);
     const a = state.camera.approach;
     if (state.chr) {
       const c = currentChrom();
+      const g = geometry(w, h, c.length, state, fullBleed);
+      const locus = matrixLocus(g, origin?.x ?? x, origin?.y ?? y);
       zoomTarget = {
         c,
-        pos: centered ? state.pos : pointerLocus(state, c, x, y, w, h),
+        locus,
+        pos: Math.floor(locus.base),
         x,
         y,
         centered,
       };
     } else {
+      const ox = origin?.x ?? x, oy = origin?.y ?? y;
       let p = a
         ? roomPanels.find((p) => p.c.name === a.chr)
-        : hitPanel(roomPanels, x, y);
+        : hitPanel(roomPanels, ox, oy);
       if (!p && centered)
         p = roomPanels.reduce(
           (best, p) =>
@@ -733,21 +827,22 @@ function zoom(factor, x, y) {
               : best,
           null,
         );
-      zoomTarget = p
-        ? {
-            c: p.c,
-            pos:
-              a?.pos ??
-              view.panelPosition(p, centered ? p.x : x, centered ? p.y : y),
-            x,
-            y,
-            centered,
-          }
-        : null;
+      if (p) {
+        const px = centered ? p.x : ox, py = centered ? p.y : oy;
+        const pos = a?.pos ?? view.panelPosition(p, px, py);
+        const posterU = (px - p.x) / p.w + 0.5;
+        zoomTarget = {
+          c: p.c, pos, x, y, centered,
+          locus: a?.anchor ? { base: a.anchor.base, rowFraction: a.anchor.rowFraction }
+            : { base: pos + 0.5, rowFraction: 0.5 },
+          posterU: a?.anchor?.posterU ?? posterU,
+          posterV: a?.anchor?.posterV ?? (py - p.y + p.h / 2 - p.skew * posterU) / p.h,
+        };
+      } else zoomTarget = null;
     }
   }
+  if (origin && zoomTarget) Object.assign(zoomTarget, { x, y });
   const delta = Math.log(factor);
-  if (Math.sign(delta) !== Math.sign(zoomRemaining)) zoomRemaining = 0;
   zoomRemaining = clamp(zoomRemaining + delta, -22, 22);
   if (zoomFrame) return;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -762,7 +857,7 @@ function zoom(factor, x, y) {
     zoomRemaining -= step;
     const old = state.chr,
       { approach, ...camera } = state.camera;
-    const panels = projectPanels(w, h, ref, { ...state, camera }, false);
+    const panels = projectPanels(w, h, ref, { ...state, camera }, false, fullBleed);
     const name = state.chr ?? approach?.chr ?? zoomTarget?.c.name;
     let panel = panels.find((p) => p.c.name === name);
     if (
@@ -772,11 +867,14 @@ function zoom(factor, x, y) {
     ) {
       // A coordinate jump can select a sequence behind a rotated arena camera.
       state.camera = { yaw: 0, pitch: 0, distance: 0 };
-      panel = projectPanels(w, h, ref, state, false).find(
+      panel = projectPanels(w, h, ref, state, false, fullBleed).find(
         (p) => p.c.name === name,
       );
     }
-    zoomStep(state, step, zoomTarget, panel, w, h);
+    if (old && panel && zoomTarget && zoomTarget.posterU === undefined &&
+        state.span * Math.exp(step) > panel.c.length)
+      Object.assign(zoomTarget, view.posterAnchor(panel, zoomTarget.pos, state.colors));
+    zoomStep(state, step, zoomTarget, panel, w, h, fullBleed);
     if (old !== state.chr) {
       latest = null;
       syncControls();
@@ -814,7 +912,7 @@ scene.addEventListener(
   { passive: false },
 );
 const touches = new Map();
-let pinchDistance = 0;
+let pinch = null;
 function touchPair() {
   if (touches.size !== 2) return null;
   const [a, b] = touches.values(),
@@ -834,17 +932,16 @@ scene.onpointerdown = (e) => {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size > 1) {
       drag = null;
-      pinchDistance = touchPair()?.d ?? 0;
+      pinch = touchPair();
       return;
     }
   }
   drag = {
     x: e.clientX,
     y: e.clientY,
-    pos: state.pos,
     camera: { ...state.camera },
     moved: false,
-    g: latest?.g,
+    g: state.chr || state.camera.approach?.anchor ? currentGeometry() : null,
   };
 };
 scene.onpointermove = (e) => {
@@ -852,8 +949,8 @@ scene.onpointermove = (e) => {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const pair = touchPair();
     if (pair) {
-      if (pinchDistance) zoom(pinchDistance / pair.d, pair.x, pair.y);
-      pinchDistance = pair.d;
+      if (pinch) zoom(pinch.d / pair.d, pair.x, pair.y, pinch);
+      pinch = pair;
       return;
     }
   }
@@ -863,27 +960,31 @@ scene.onpointermove = (e) => {
   if (Math.hypot(dx, dy) > 3) drag.moved = true;
   if (!drag.moved) return;
   if (!state.chr) {
-    state.camera.yaw = clamp(drag.camera.yaw - dx * 0.0018, -1, 1);
-    state.camera.pitch = clamp(drag.camera.pitch + dy * 0.005, -2, 2);
+    const approach = drag.camera.approach;
+    if (state.camera.approach?.anchor && approach?.anchor) {
+      const a = approach.anchor;
+      state.camera.approach = { ...approach, anchor: {
+        ...a, u: clamp(a.u + dx / drag.g.pw, 0, 1), v: clamp(a.v + dy / drag.g.ph, 0, 1),
+      } };
+    } else {
+      state.camera.yaw = clamp(drag.camera.yaw - dx * 0.0018, -1, 1);
+      state.camera.pitch = clamp(drag.camera.pitch + dy * 0.005, -2, 2);
+    }
   } else if (drag.g) {
     const g = drag.g;
-    state.pos = clamp(
-      drag.pos -
-        (Math.round(dy / g.sy) * g.wrap + Math.round(dx / g.sx)) * g.bin,
-      0,
-      currentChrom().length - 1,
-    );
+    state.showSelectionFrame = false;
+    panMatrix(state, g, -dx / g.sx, -dy / g.sy);
   }
   queue();
 };
 scene.onpointercancel = (e) => {
   touches.delete(e.pointerId);
-  pinchDistance = 0;
+  pinch = null;
   drag = null;
 };
 scene.onpointerup = (e) => {
   touches.delete(e.pointerId);
-  pinchDistance = 0;
+  pinch = null;
   if (!drag) return;
   const moved = drag.moved;
   drag = null;
@@ -909,43 +1010,160 @@ scene.onpointerup = (e) => {
       return;
     const row = Math.floor((y - g.top) / g.sy + g.y0),
       col = Math.floor((x - g.left) / g.sx + g.x0);
-    if ((row * g.wrap + col) * g.bin >= g.length || col >= g.wrap) return;
+    const base = (row * g.wrap + col) * g.bin;
+    if (row < 0 || row >= g.totalRows || base < 0 || base >= g.length) return;
     const pos = point(latest.g, x, y);
     change({
       ...state,
       pos,
+      matrixAnchor: undefined,
       selection: [pos, Math.min(pos + latest.g.bin, currentChrom().length)],
+      showSelectionFrame: true,
     });
   }
 };
-scene.onkeydown = (e) => {
-  if (e.key === "Escape") {
-    selectChr("");
+const directions = new Map([
+  ["a", [-1, 0]], ["d", [1, 0]], ["w", [0, -1]], ["s", [0, 1]],
+  ["arrowleft", [-1, 0]], ["arrowright", [1, 0]],
+  ["arrowup", [0, -1]], ["arrowdown", [0, 1]],
+]);
+const held = new Map();
+let panFrame = 0, lastPanTime = 0, shiftHeld = false;
+let warping = false, exploringFullscreen = false;
+function updateWarp() {
+  const next = Boolean(state?.chr && held.size && shiftHeld);
+  if (warping && !next) queue();
+  warping = next;
+  setWarpTempo(warping);
+}
+function fullscreenUI(enabled) {
+  stopZoom();
+  drag = null;
+  exploringFullscreen = enabled;
+  scene.dataset.fullBleed = String(enabled);
+  if (enabled) spectrum.clear();
+  viewer.classList.toggle("exploring", enabled);
+  $("fullscreen").textContent = enabled ? "Exit full screen" : "Full screen";
+  $("fullscreen").setAttribute("aria-pressed", String(enabled));
+  scene.focus({ preventScroll: true });
+  queue();
+}
+function toggleFullscreen() {
+  if (exploringFullscreen) {
+    fullscreenUI(false);
+    if (document.fullscreenElement === viewer) void document.exitFullscreen().catch(() => {});
+  } else {
+    fullscreenUI(true);
+    void viewer.requestFullscreen?.().catch(() => {});
+  }
+}
+$("fullscreen").onclick = toggleFullscreen;
+document.addEventListener("fullscreenchange", () => {
+  if (exploringFullscreen && !document.fullscreenElement) fullscreenUI(false);
+});
+const currentGeometry = () => {
+  const { w, h, fullBleed } = surface(scene);
+  const c = state.chr ? currentChrom()
+    : ref.chromosomes.find((c) => c.name === state.camera.approach?.chr);
+  return geometry(w, h, c.length, state, fullBleed);
+};
+function move(dx, dy) {
+  state.showSelectionFrame = false;
+  panMatrix(state, currentGeometry(), dx, dy);
+  queue(true);
+}
+function setShift(value) {
+  if (shiftHeld === value) return;
+  shiftHeld = value;
+  lastPanTime = performance.now();
+  updateWarp();
+}
+function clearPan() {
+  cancelAnimationFrame(panFrame);
+  panFrame = 0;
+  held.clear();
+  setShift(false);
+  updateWarp();
+}
+function panTick(now) {
+  panFrame = 0;
+  if (!held.size || !visible() || !state?.chr) return clearPan();
+  let dx = 0, dy = 0;
+  for (const [key, start] of held) {
+    const elapsed = Math.max(0, now - Math.max(lastPanTime, start + (shiftHeld ? 0 : 160)));
+    const distance = 12 * (shiftHeld ? 1000 : 1) * elapsed / 1000;
+    const [x, y] = directions.get(key);
+    dx += x * distance;
+    dy += y * distance;
+  }
+  lastPanTime = now;
+  if (dx || dy) move(dx, dy);
+  panFrame = requestAnimationFrame(panTick);
+}
+const editing = (el) => el.closest("input, textarea, select, [contenteditable], dialog[open]");
+document.addEventListener("keydown", (e) => {
+  if (!state || !visible() || editing(e.target) || e.isComposing ||
+      e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Escape" && (exploringFullscreen || e.target === scene)) {
+    e.preventDefault();
+    if (exploringFullscreen) toggleFullscreen();
+    else selectChr("");
     return;
   }
+  const key = e.key.toLowerCase();
+  if (key === "f") {
+    e.preventDefault();
+    if (!e.repeat) toggleFullscreen();
+    return;
+  }
+  if (key === "q" || key === "e") {
+    if (!state.chr) return;
+    e.preventDefault();
+    width(state.rows + (key === "q" ? -1 : 1));
+    return;
+  }
+  if (key === "z" || key === "c") {
+    e.preventDefault();
+    adjustTempo(key === "z" ? -5 : 5);
+    return;
+  }
+  if (key === "shift") setShift(true);
   if (["+", "=", "-"].includes(e.key)) {
+    if (e.target !== scene) return;
     e.preventDefault();
     zoom(e.key === "-" ? 2 : 0.5);
     return;
   }
-  if (!e.key.startsWith("Arrow")) return;
+  if (!directions.has(key)) return;
+  if (key.startsWith("arrow") && e.target !== scene) return;
+  if (!state.chr && !key.startsWith("arrow")) return;
   e.preventDefault();
-  stop();
-  const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft"),
-    dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
-  if (state.chr && latest?.g) {
-    const g = latest.g;
-    state.pos = clamp(
-      state.pos + (dx + dy * g.wrap) * g.bin,
-      0,
-      currentChrom().length - 1,
-    );
-  } else if (!state.chr) {
+  const [dx, dy] = directions.get(key);
+  if (state.chr) {
+    if (e.repeat || held.has(key)) return;
+    stop();
+    setShift(e.shiftKey);
+    const now = performance.now();
+    held.set(key, now);
+    updateWarp();
+    move(dx, dy);
+    if (!panFrame) {
+      lastPanTime = now;
+      panFrame = requestAnimationFrame(panTick);
+    }
+  } else {
+    stop();
     state.camera.yaw = clamp(state.camera.yaw + dx * 0.05, -1, 1);
     state.camera.pitch = clamp(state.camera.pitch + dy * 0.1, -2, 2);
+    queue();
   }
-  queue();
-};
+});
+document.addEventListener("keyup", (e) => {
+  if (held.delete(e.key.toLowerCase())) updateWarp();
+  if (e.key === "Shift") setShift(e.shiftKey);
+});
+window.addEventListener("blur", clearPan);
+document.addEventListener("focusin", (e) => { if (editing(e.target)) clearPan(); });
 $("add").onclick = () => {
   stop();
   if (frames.length >= 60) {
@@ -1011,8 +1229,43 @@ setDnaReader(async (step, time, signal) => {
   if (replayScore) return replayScore(step, time, signal);
   if (!visible()) return scoreBase(selectedGenome(), null, null, step, signal);
   const id = param().get("genome");
-  return scoreBase(id, ref || await catalog(id), state, step, signal);
+  const sample = warping ? { ...state, selection: null } : state;
+  return scoreBase(id, ref || await catalog(id), sample, warping ? 0 : step, signal);
+}, async (signal) => {
+  signal.throwIfAborted();
+  const center = state?.chr ? centerLocus(currentGeometry(), true) : null;
+  const sample = await patternSource(state, center).read();
+  signal.throwIfAborted();
+  return sample;
 });
+let patternCache;
+function patternSource(viewState, center) {
+  const focus = viewState?.chr ? viewState : viewState?.camera.approach;
+  const assembly = ref;
+  const id = assembly?.id ?? selectedGenome();
+  const chr = focus && assembly?.chromosomes.find((c) => c.name === focus.chr);
+  const entry = libraryEntries.get(id);
+  const start = chr
+    ? clamp(Math.floor(center ?? focus.pos) - PATTERN_WINDOW / 2, 0, Math.max(0, chr.length - PATTERN_WINDOW))
+    : entry.previewStart;
+  const key = chr ? id + "/" + chr.name + "/" + start : id + "/preview";
+  return {
+    key, start, chr: chr?.name ?? entry.chromosomes[0],
+    read() {
+      if (patternCache?.key === key) return patternCache.result;
+      const result = (async () => {
+        const bases = chr ? await sequence(assembly, chr, start, start + PATTERN_WINDOW)
+          : Uint8Array.from((await referencePreview(id)).slice(0, PATTERN_WINDOW), (base) => BASES.indexOf(base));
+        return { bases, spectrum: sequenceSpectrum(bases) };
+      })().catch((error) => {
+        if (patternCache?.result === result) patternCache = undefined;
+        throw error;
+      });
+      patternCache = { key, result };
+      return result;
+    },
+  };
+}
 $("play").onclick = () => {
   if (cancelFlight) {
     stop();
@@ -1076,10 +1329,11 @@ $("video").onclick = async () => {
     format = $("video-format").value,
     resolution = $("video-resolution").value;
   const dna = $("soundtrack-choice").value === "dna";
+  const tempo = getTempo();
   async function makeScore() {
     ctrl.signal.throwIfAborted();
     message("Rendering DNA soundtrack…", true);
-    return renderScore(total, flightScoreReader(stops, out.ref, total), ctrl.signal);
+    return renderScore(total, flightScoreReader(stops, out.ref, total), ctrl.signal, tempo);
   }
   ctrl.signal.addEventListener("abort", () => out.clear(), { once: true });
   $("video").textContent = "Cancel";
@@ -1114,8 +1368,16 @@ $("video").onclick = async () => {
     if (cancelFlight === ctrl) stop();
   }
 };
-new ResizeObserver(() => {
-  if (visible()) queue();
+let sceneSize;
+new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect;
+  if (width === sceneSize?.width && height === sceneSize?.height) return;
+  sceneSize = { width, height };
+  if (visible()) {
+    stopZoom();
+    drag = null;
+    queue();
+  }
 }).observe(scene);
 window.addEventListener("hashchange", openRoute);
 homePalette();

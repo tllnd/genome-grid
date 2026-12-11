@@ -1,5 +1,14 @@
 import { clamp } from "./reference.mjs";
 const mix = (a, b, t) => a + (b - a) * t;
+function checkedAnchor(anchor, length) {
+  if (!anchor) return undefined;
+  const { base, rowFraction, u, v } = anchor;
+  if (!Number.isFinite(base) || base < 0 || base >= length ||
+      !Number.isFinite(rowFraction) || rowFraction < 0 || rowFraction >= 1 ||
+      ![u, v].every((coordinate) => Number.isFinite(coordinate) && Math.abs(coordinate) < 2))
+    throw new Error("Invalid matrix anchor.");
+  return { base, rowFraction, u, v };
+}
 export const initial = (id, colors) => ({
   id,
   chr: null,
@@ -9,6 +18,7 @@ export const initial = (id, colors) => ({
   colors: [...colors],
   motif: "",
   selection: null,
+  showSelectionFrame: true,
   camera: { yaw: 0, pitch: 0, distance: 0 },
 });
 export function checked(s, ref) {
@@ -85,6 +95,8 @@ export function checked(s, ref) {
     colors: [...s.colors],
     motif: s.motif,
     selection: range ? [...range] : null,
+    showSelectionFrame: s.showSelectionFrame !== false,
+    ...(c && s.matrixAnchor && { matrixAnchor: checkedAnchor(s.matrixAnchor, c.length) }),
     camera: {
       yaw: cam.yaw,
       pitch: cam.pitch,
@@ -94,6 +106,13 @@ export function checked(s, ref) {
           chr: cam.approach.chr,
           pos: cam.approach.pos,
           progress: cam.approach.progress,
+          ...(cam.approach.anchor && {
+            anchor: {
+              ...checkedAnchor(cam.approach.anchor, ref.chromosomes.find((c) => c.name === cam.approach.chr).length),
+              posterU: clamp(Number(cam.approach.anchor.posterU) || 0, -1, 2),
+              posterV: clamp(Number(cam.approach.anchor.posterV) || 0, -1, 2),
+            },
+          }),
         },
       }),
     },
@@ -107,7 +126,7 @@ export function at(a, b, t, ref) {
   const camera = {};
   for (const k of ["yaw", "pitch", "distance"])
     camera[k] = mix(a.camera[k], b.camera[k], t);
-  const state = { ...base, camera, selection: null };
+  const state = { ...base, matrixAnchor: undefined, camera, selection: null };
   if (a.chr === b.chr) {
     state.pos = Math.round(mix(a.pos, b.pos, t));
     state.span = Math.exp(mix(Math.log(a.span), Math.log(b.span), t));
@@ -164,6 +183,7 @@ export function at(a, b, t, ref) {
   return {
     state: {
       ...focus,
+      matrixAnchor: undefined,
       camera,
       span: clamp(
         Math.exp(mix(Math.log(len), Math.log(focus.span), zoom)),

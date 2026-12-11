@@ -4,11 +4,31 @@ Choose **Browse genomes** to search 38 assemblies by species, group, or assembly
 
 Use **Soundtrack** on the launch screen or in the arena inspector to play Test Shot Starfish’s SpaceX webcast music or Daft Punk’s *TRON: Legacy*. Choose **Paste YouTube link…** to play your own video or playlist. Shared timestamps set the starting point. The adjacent button starts or stops the stream. Use the YouTube player to pause and resume at the same point.
 
-**DNA keys** generates a stereo soundtrack from the reference. Every half second it reads the next base. A plays C4, T plays E4, G plays G4, C plays A4 and N gives a rest. A low pad enters every fourth beat and a stereo echo trails the melody. The opening screen and arena use the assembly’s preview. Approaching a chromosome or moving through the matrix moves the starting coordinate. The melody wraps inside a selected interval.
+**DNA Keys**, the default soundtrack, generates stereo audio from the reference. The default 120 BPM plays two bases per second. A plays C4, T plays E4, G plays G4, C plays A4 and N gives a rest. A low pad enters every fourth beat and a stereo echo trails the melody. The opening screen and arena use the assembly’s preview. Approaching a chromosome or moving through the matrix moves the starting coordinate. The melody wraps inside a selected interval. Adjust **Tempo** while playing or before exporting a flight. Warp temporarily plays from the positions being traversed at 360 BPM.
 
 The nucleotide pitches and pad harmonics are adapted from *Gene Arukah* by Md. Ismiel Hossen Abir / Kore Amitz. [Pinned source](https://github.com/kore-amitz/Gene-Arukah/blob/d556ce7eacb5e9e557b74c2d2a6ffc318238a1a5/sequence.js) · [MIT license](docs/vendor/Gene-Arukah-LICENSE.txt)
 
 Scroll over a chromosome or spread two fingers over it. As its panel fills the view, the inspector selects it and the same gesture carries you down to individual bases. Reverse the gesture to fly back out. The coordinate field accepts a displayed chromosome label or sequence accession, optionally followed by a one-based position or interval.
+
+Move through the matrix with **WASD** or the arrow keys. Tap to move one cell or hold to pan at 12 cells per second. Add **Shift** to travel 1,000 times faster. Use **Q/E** to decrease or increase the cells per row and **Z/C** to lower or raise the DNA Keys tempo by 5 BPM. Press **F** or select **Full screen** to explore with the soundtrack playing. Press **Esc** to restore the interface. A playing YouTube embed stays visible in the corner. [YouTube player requirements](https://developers.google.com/youtube/terms/required-minimum-functionality)
+
+## Explorer mode
+
+For a first flight, select **Human → chr1**, click **Fit**, and zoom below the centromere near the lower-right of the matrix. At one base per cell, enable **Explorer mode** to count distinct positions as they are drawn, including displayed N cells and clipped rows. The denominator covers the sequences available in the viewer. While Explorer is active, its progress appears at the top of the inspector and in a compact fullscreen overlay. The position bar reports the genes at the view center and marks coding segments. Between genes it reports the nearest gene and distance. A first discovery highlights the gene name and can play the optional **Discovery chime**. Discovered genes are outlined whenever any part of their interval is visible, including on later visits. The start and end markers use one-based, inclusive genomic coordinates.
+
+Human starts with GENCODE 49 for GRCh38.p14. The viewer fetches one compact index per chromosome as you visit it. To use a different annotation set, open **Gene annotations** and upload a GTF or GFF3, optionally gzip-compressed. The viewer checks declared assembly IDs, recognized sequence names and bounds. Files with no assembly ID are marked as such. The upload, base coverage, and discoveries persist locally in the browser. Gene counts use the active annotation set, including loaded and as-yet unvisited sequences in the viewer. [GENCODE release 49](https://www.gencodegenes.org/human/release_49.html) · [GENCODE GTF format](https://www.gencodegenes.org/pages/data_format.html) · [NCBI GFF3 format](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/file-formats/annotation-files/about-ncbi-gff3/)
+
+Rebuild the bundled indexes with `node tools/index-annotations.mjs gencode.v49.annotation.gtf.gz chromAlias.txt.gz`. [UCSC hg38 chromosome aliases](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/chromAlias.txt.gz)
+
+## Experimental second voice
+
+The **Sequence spectrum** in the inspector shows Fourier power for A, C, G, and T plus their combined power over a 256-base window. The horizontal axis is in cycles per base. A peak near 0.33 corresponds to a period of about three bases. The plotted interval follows the view even with the soundtrack paused.
+
+While DNA Keys is playing, enable **Second voice**, set its volume, and switch versions at the same locus. **A** turns the strongest peaks in the combined sequence spectrum into sustained pitches. **B** scores repeated bases at a fixed set of spacings after adjusting for base composition. Both use the same window and are independent of BPM. [Research on three-base periodicity](https://genome.cshlp.org/content/13/8/1930)
+
+Open **Blind listening trial** to compare four chr1 intervals with shuffled copies that preserve base counts. Listen at 120 BPM and again at 180 BPM. The trial randomizes clip order, silences the live soundtrack during the trial, and reveals the intervals and scores after the last choice. Use one version for a full trial. The four examples include a tandem repeat, a transposon, a coding segment, and a noncoding RNA exon. [UCSC Simple Repeats](https://genome.ucsc.edu/cgi-bin/hgTrackUi?db=hg38&g=simpleRepeat) · [UCSC RepeatMasker](https://genome.ucsc.edu/cgi-bin/hgTrackUi?db=hg38&g=rmsk)
+
+The Field guide includes an adjustable reconstruction of Paata Ivanisvili’s chromosome 1 stripe figure. It folds the forward strand of T2T-CHM13v2.0 chr1:123,986,888–124,109,287 into 360 rows of 340 bases. The bundled lossless image stores one base per pixel, so changing the width rewraps the same 122,400 bases. [Open the local figure](http://127.0.0.1:8786/chr1-fold.html) · [Author’s folding demonstration](https://paatai.github.io/vibe-projects/human-dna/index.html) · [Reference sequence at UCSC](https://api.genome.ucsc.edu/getData/sequence?genome=hs1;chrom=chr1;start=123986887;end=124109287)
 
 ## Run locally
 
@@ -22,7 +42,7 @@ From this directory, run `python3 -m http.server 8786 --bind 127.0.0.1 --directo
 
 ### Sequence hosting
 
-The static site is about 87 MB for all 38 assemblies. Visitors load only the chosen reference’s assets. The site serves composition summaries, preview snippets, the budding yeast reference, and the end blocks of each human chromosome. For human interior blocks and all 36 added references, the browser reads the public UCSC mirror on AWS S3. Each sequence request is at most 64 KiB and must match the expected byte range, object length, and ETag. [AWS dataset and attribution](https://registry.opendata.aws/ucsc-genome-browser/)
+Visitors load only the chosen reference’s assets. The site serves composition summaries, preview snippets, human chromosome annotation indexes, the budding yeast reference, and the end blocks of each human chromosome. For human interior blocks and all 36 added references, the browser reads the public UCSC mirror on AWS S3. Each sequence request is at most 64 KiB and must match the expected byte range, object length, and ETag. [AWS dataset and attribution](https://registry.opendata.aws/ucsc-genome-browser/)
 
 To serve all human sequence from Stellar, stage a copy of `docs/` and extract `local-data/hg38-self-host.zip` into it, replacing `data/hg38/index.json`. The ZIP adds roughly 770 MB of human interior blocks. Other references keep their existing sources. The ZIP is a local deployment artifact excluded from Git. The preparation command below can also build a same-origin copy of an individual reference with `-bundle`.
 
