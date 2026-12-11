@@ -122,27 +122,20 @@ function upperBound(items, position, key) {
 export function geneIndex(records) {
   let end = 0;
   const ends = records.map((gene) => end = Math.max(end, gene[1]));
-  function* overlapping(start, end) {
-    if (start >= end) return;
-    const first = upperBound(ends, start, (bp) => bp);
-    const last = upperBound(records, end - 1, (gene) => gene[0]);
-    for (let i = first; i < last; i++) {
+  return (position) => {
+    const next = upperBound(records, position, (gene) => gene[0]);
+    const inside = [];
+    for (let i = next - 1; i >= 0 && ends[i] > position; i--) {
+      if (records[i][1] <= position) continue;
       const gene = records[i];
-      if (gene[1] > start) yield gene;
+      inside.push({ gene, inCds: upperBound(gene[4], position, (bp) => bp) % 2 === 1 });
     }
-  }
-  function at(position) {
-    const inside = Array.from(overlapping(position, position + 1), (gene) => ({
-      gene,
-      inCds: upperBound(gene[4], position, (bp) => bp) % 2 === 1,
-    }));
     if (inside.length) {
       inside.sort((a, b) => Number(b.inCds) - Number(a.inCds) ||
         (a.gene[1] - a.gene[0]) - (b.gene[1] - b.gene[0]) ||
         a.gene[2].localeCompare(b.gene[2]));
       return { inside };
     }
-    const next = upperBound(records, position, (gene) => gene[0]);
     const left = next ? records[upperBound(ends, ends[next - 1] - 1, (bp) => bp)] : undefined;
     const right = records[next];
     const leftDistance = left ? position - left[1] + 1 : Infinity;
@@ -152,6 +145,5 @@ export function geneIndex(records) {
       ...(leftDistance === distance && left ? [left] : []),
       ...(rightDistance === distance && right ? [right] : []),
     ] };
-  }
-  return Object.assign(at, { overlapping });
+  };
 }

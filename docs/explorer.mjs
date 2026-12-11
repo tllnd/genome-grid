@@ -112,18 +112,17 @@ const summary = (count, total) => {
     ? percent.toLocaleString("en-US", { maximumSignificantDigits: 2 }) : percent.toFixed(2);
   return number(count) + " (" + display + "%)";
 };
+const geneRange = ([start, end, , name]) => name + " " + number(start + 1) + "–" + number(end);
 
 export function explorerControls(onChange, onDiscover) {
   const $ = (id) => document.getElementById(id);
   const toggle = $("explorer"), chime = $("discovery-chime");
   const controls = $("explorer-controls"), label = $("gene-label");
   const caption = label.parentElement;
-  const highlighted = new Map();
   toggle.checked = store.get("explorer-enabled", false);
   chime.checked = store.get("discovery-chime", false);
-  let ref, bundled, set, coverage, found, chr, lookup, load, generation = 0;
+  let ref, bundled, set, coverage, found, chr, lookup, load, followed, generation = 0;
   let saveTimer, savedBases = 0, savedGenes = 0;
-  let labelKey;
 
   function placeControls() {
     const slot = $(toggle.checked ? "explorer-top" : "explorer-default");
@@ -148,39 +147,26 @@ export function explorerControls(onChange, onDiscover) {
     $("bases-explored").textContent = $("hud-bases").textContent = basesText;
     $("genes-found").textContent = $("hud-genes").textContent = genesText;
   }
-  function showGenes(match) {
-    const inside = new Map((match?.inside ?? []).map((hit) => [hit.gene[2], hit]));
-    const nearest = match?.nearest ?? [];
-    const parts = [];
-    for (const [id, gene] of highlighted) {
-      const suffix = inside.get(id)?.inCds ? " (coding segment)"
-        : nearest.some((hit) => hit[2] === id) ? " · " + number(match.distance) + " bp away" : "";
-      parts.push([gene[3], true, suffix]);
-      inside.delete(id);
+  function showGenes(match, pos, visibleGene) {
+    let text = "";
+    if (match?.inside.length) {
+      text = match.inside.map(({ gene, inCds }) =>
+        geneRange(gene) + (inCds ? " (coding segment)" : ""),
+      ).join(" · ");
+    } else if (visibleGene) {
+      text = geneRange(visibleGene);
+      if (pos !== null) {
+        const [start, end] = visibleGene;
+        text += " · " + number(Math.max(start - pos, pos - end + 1)) + " bp away";
+      }
+    } else if (match?.nearest.length) {
+      text = "Nearest " + match.nearest.map((gene) => gene[3]).join(" / ") +
+        " · " + number(match.distance) + " bp";
     }
-    for (const { gene, inCds } of inside.values())
-      parts.push([gene[3], false, inCds ? " (coding segment)" : ""]);
-    const names = nearest.filter((gene) => !highlighted.has(gene[2])).map((gene) => gene[3]);
-    if (names.length) parts.push(["Nearest " + names.join(" / ") + " · " + number(match.distance) + " bp"]);
-    const key = JSON.stringify(parts);
-    if (labelKey === key) return;
-    labelKey = key;
-    const items = [];
-    for (const [name, highlight, suffix] of parts) {
-      if (items.length) items.push(" · ");
-      if (highlight) {
-        const text = document.createElement("mark");
-        text.className = "discovered-gene";
-        text.textContent = name;
-        items.push(text);
-      } else items.push(name);
-      if (suffix) items.push(suffix);
-    }
-    label.replaceChildren(...items);
-    label.title = label.textContent;
+    if (label.textContent !== text) label.textContent = label.title = text;
   }
   function clearView() {
-    highlighted.clear();
+    followed = undefined;
     showGenes();
   }
   function save() {
@@ -201,7 +187,6 @@ export function explorerControls(onChange, onDiscover) {
   toggle.onchange = () => {
     store.set("explorer-enabled", toggle.checked);
     placeControls();
-    if (!toggle.checked) highlighted.clear();
     counters();
     onChange();
   };
@@ -293,7 +278,7 @@ export function explorerControls(onChange, onDiscover) {
     clearView,
     draw(name, pos, g, exact) {
       if (name !== chr) {
-        highlighted.clear();
+        followed = undefined;
         load?.abort();
         chr = name;
         lookup = undefined;
@@ -309,31 +294,25 @@ export function explorerControls(onChange, onDiscover) {
         }
       }
       const match = pos === null ? undefined : lookup?.(pos);
-      for (const [id, gene] of highlighted)
-        if (!geneInView(g, gene)) highlighted.delete(id);
+      const known = (gene) => found.has(name + ":" + gene[2]);
       if (toggle.checked && exact) {
         const previousBases = coverage.count, previousGenes = found.size;
         coverage.record(name, drawnRanges(g));
-        const discoveries = [];
-        for (const { gene } of match?.inside ?? []) {
-          const key = name + ":" + gene[2];
-          if (!found.has(key)) {
-            found.add(key);
-            highlighted.set(gene[2], gene);
-            discoveries.push(gene[3]);
-          }
-        }
-        if (discoveries.length) onDiscover(discoveries, chime.checked);
+        for (const { gene } of match?.inside ?? []) found.add(name + ":" + gene[2]);
+        if (found.size !== previousGenes && chime.checked) onDiscover();
         if (coverage.count !== previousBases || found.size !== previousGenes) {
           counters();
           saveTimer ??= setTimeout(save, 400);
         }
       }
-      showGenes(match);
-      if (!toggle.checked || !g || !lookup || !found.size) return [];
-      return Array.from(lookup.overlapping(g.start, g.end)).filter((gene) =>
-        found.has(name + ":" + gene[2]) && geneInView(g, gene),
-      );
+      let visibleGene;
+      if (toggle.checked) {
+        const current = match?.inside.find(({ gene }) => known(gene))?.gene;
+        if (current) followed = current;
+        if (followed && geneInView(g, followed)) visibleGene = followed;
+        else visibleGene = match?.nearest?.find((gene) => known(gene) && geneInView(g, gene));
+      }
+      showGenes(match, pos, visibleGene);
     },
   };
 }

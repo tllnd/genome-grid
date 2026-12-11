@@ -180,35 +180,34 @@ test("a discovery stays visible only while its half-open interval overlaps drawn
   assert.equal(geneInView(null, [12, 13]), false);
 });
 
-test("annotation range lookups include enclosing genes and exclude touching neighbors", () => {
+test("annotation lookups include enclosing genes and exclude neighbors at half-open bounds", () => {
   const at = geneIndex([
     [0, 50, "long", "Long", []],
     [3, 6, "left", "Left", []],
     [6, 8, "inside", "Inside", []],
     [8, 10, "right", "Right", []],
   ]);
-  assert.deepEqual([...at.overlapping(6, 8)].map((gene) => gene[2]), ["long", "inside"]);
-  assert.deepEqual([...at.overlapping(10, 11)].map((gene) => gene[2]), ["long"]);
-  assert.deepEqual([...at.overlapping(7, 7)], []);
   assert.deepEqual(at(6).inside.map(({ gene }) => gene[2]), ["inside", "long"]);
+  assert.deepEqual(at(8).inside.map(({ gene }) => gene[2]), ["right", "long"]);
+  assert.deepEqual(at(10).inside.map(({ gene }) => gene[2]), ["long"]);
 });
 
-test("gene outlines follow wrapped rows and mark only visible genomic endpoints", () => {
+test("matrix interval segments follow wrapped rows and clip at the viewport", () => {
   const g = { wrap: 8, x0: 0, nx: 8, first: 0, last: 3 };
   assert.deepEqual([...intervalRows(g, 6, 18)], [
-    { row: 0, lo: 6, hi: 8, starts: true, ends: false },
-    { row: 1, lo: 0, hi: 8, starts: false, ends: false },
-    { row: 2, lo: 0, hi: 2, starts: false, ends: true },
+    { row: 0, lo: 6, hi: 8 },
+    { row: 1, lo: 0, hi: 8 },
+    { row: 2, lo: 0, hi: 2 },
   ]);
   assert.deepEqual([...intervalRows(g, 6, 8)], [
-    { row: 0, lo: 6, hi: 8, starts: true, ends: true },
+    { row: 0, lo: 6, hi: 8 },
   ]);
   assert.deepEqual([...intervalRows({ ...g, x0: 1.25, nx: 3.5 }, 1, 12.5)], [
-    { row: 0, lo: 1.25, hi: 4.75, starts: false, ends: false },
-    { row: 1, lo: 1.25, hi: 4.5, starts: false, ends: true },
+    { row: 0, lo: 1.25, hi: 4.75 },
+    { row: 1, lo: 1.25, hi: 4.5 },
   ]);
   assert.deepEqual([...intervalRows({ ...g, x0: -2, first: 1 }, 6.5, 8.75)], [
-    { row: 1, lo: -1.5, hi: 0.75, starts: true, ends: true },
+    { row: 1, lo: -1.5, hi: 0.75 },
   ]);
 });
 

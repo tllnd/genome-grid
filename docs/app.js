@@ -18,7 +18,6 @@ import {
   intervalSpan,
   hitPanel,
   projectPanels,
-  drawGeneOutlines,
 } from "./graphics.js";
 import { zoomStep, matrixLocus, centerLocus, anchorMatrix, panMatrix } from "./zoom.mjs";
 import { View } from "./view.js";
@@ -81,14 +80,9 @@ function message(s, persist = false) {
 function fail(e) {
   if (e.name !== "AbortError") message(e.message || String(e), true);
 }
-let discoveryTimer, chimeContext;
-const explorer = explorerControls(() => queue(), (names, sound) => {
-  const notice = $("discovery");
-  notice.textContent = "Discovered " + names.join(", ");
-  notice.hidden = false;
-  clearTimeout(discoveryTimer);
-  discoveryTimer = setTimeout(() => { notice.hidden = true; }, 3000);
-  if (sound && chimeContext?.state === "running") playChime(chimeContext);
+let chimeContext;
+const explorer = explorerControls(() => queue(), () => {
+  if (chimeContext?.state === "running") playChime(chimeContext);
 });
 function unlockChime() {
   if (!$("discovery-chime").checked || !window.AudioContext) return;
@@ -585,7 +579,7 @@ async function render(sample) {
         updateRowScale(g);
         latest = null;
         $("stage-hint").textContent = c.name + " · Loading interval…";
-        drawGeneOutlines(scene, g, explorer.draw(s.chr, centerLocus(g, true), g, false));
+        explorer.draw(s.chr, centerLocus(g, true), g, false);
         $("scale").textContent = "65,536 bp / summary";
       }, 100);
     const result = await own.draw(
@@ -601,7 +595,7 @@ async function render(sample) {
       ? result.hint : s.chr + ":" + number(center + 1);
     $("scale").textContent = result.scale;
     if (result.g) updateRowScale(result.g);
-    drawGeneOutlines(scene, result.g, explorer.draw(s.chr, center, result.g, result.exact));
+    explorer.draw(s.chr, center, result.g, result.exact);
     $("motif-info").textContent = !s.motif
       ? ""
       : result.exact

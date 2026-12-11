@@ -1,4 +1,4 @@
-import { BASES, clamp, number } from "./reference.mjs";
+import { BASES, clamp } from "./reference.mjs";
 const ink = "#c9d6cb";
 export function surface(canvas) {
   // Use the same flight geometry at both export sizes. Canvas draws text,
@@ -366,7 +366,7 @@ export function* intervalRows(g, start, end, left = g.x0, right = g.x0 + g.nx) {
     const rowEnd = end - row * g.wrap;
     const lo = Math.max(left, rowStart);
     const hi = Math.min(right, rowEnd);
-    if (hi > lo) yield { row, lo, hi, starts: lo === rowStart, ends: hi === rowEnd };
+    if (hi > lo) yield { row, lo, hi };
   }
 }
 
@@ -430,70 +430,4 @@ export function matrix(canvas, g, texture, state, data, mask) {
     ctx.font = "13px ui-monospace,monospace";
     ctx.fillText("Loading reference…", g.left, h / 2);
   }
-}
-
-export function drawGeneOutlines(canvas, g, genes) {
-  if (!g || !genes.length) return;
-  const ctx = canvas.getContext("2d");
-  const left = g.left, right = left + g.pw;
-  const top = g.top, bottom = top + g.ph;
-  const endpoints = [];
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(left, top, g.pw, g.ph);
-  ctx.clip();
-  ctx.beginPath();
-  const inset = Math.min(2, g.sy / 4);
-  for (const [start, end] of genes) {
-    for (const { row, lo, hi, starts, ends } of intervalRows(g, start / g.bin, end / g.bin)) {
-      const x0 = left + (lo - g.x0) * g.sx;
-      const x1 = left + (hi - g.x0) * g.sx;
-      const y0 = top + (row - g.y0) * g.sy + inset;
-      const y1 = y0 + g.sy - 2 * inset;
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y0);
-      ctx.moveTo(x0, y1);
-      ctx.lineTo(x1, y1);
-      if (starts) {
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x0, y1);
-        endpoints.push({ x: x0, y: (y0 + y1) / 2, start: true, coord: start + 1 });
-      }
-      if (ends) {
-        ctx.moveTo(x1, y0);
-        ctx.lineTo(x1, y1);
-        endpoints.push({ x: x1, y: (y0 + y1) / 2, start: false, coord: end });
-      }
-    }
-  }
-  ctx.strokeStyle = "#10211a";
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.strokeStyle = "#d6f2bd";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.font = "600 11px ui-monospace, monospace";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  const labels = [];
-  for (const { x, y, start, coord } of endpoints) {
-    if (y < top || y >= bottom) continue;
-    const text = (start ? "Start " : "End ") + number(coord);
-    const width = Math.ceil(ctx.measureText(text).width) + 10;
-    const before = x - width - 5, after = x + 5;
-    const cy = clamp(y, top + 9, bottom - 9);
-    for (const cx of start ? [before, after] : [after, before]) {
-      if (cx < left || cx + width > right ||
-          labels.some((label) => Math.abs(cy - label.y) < 18 &&
-            cx < label.right + 3 && cx + width + 3 > label.left)) continue;
-      ctx.fillStyle = "#10211a";
-      ctx.fillRect(cx, cy - 8, width, 16);
-      ctx.fillStyle = "#d6f2bd";
-      ctx.fillText(text, cx + 5, cy);
-      labels.push({ left: cx, right: cx + width, y: cy });
-      break;
-    }
-  }
-  ctx.restore();
 }
