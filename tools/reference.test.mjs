@@ -18,6 +18,7 @@ import { initial, checked, at } from "../docs/flight.mjs";
 import {
   composition,
   geometry,
+  hitPanel,
   intervalSpan,
   projectPanels,
   rgb,
@@ -284,6 +285,40 @@ test("each catalog entry ships a valid preview, overview and per-sequence summar
         assert.equal(parsePosition(c.label + ":1", r.chromosomes).c, c);
     }
   }
+});
+
+test("Fit keeps every panel and its clickable caption clear of the arena controls", async () => {
+  for (const id of (await loadLibrary()).keys()) {
+    const ref = await catalog(id);
+    const state = initial(id, palettes.Afterglow);
+    for (const [w, h] of [[320, 300], [390, 515], [605, 540], [1162, 836], [1920, 1080]]) {
+      const panels = projectPanels(w, h, ref, state);
+      assert.equal(panels.length, ref.chromosomes.length);
+      for (const p of panels) {
+        const where = `${id} ${p.c.name} at ${w}×${h}`;
+        assert(p.x - p.w / 2 > 0 && p.x + p.w / 2 < w, where);
+        assert(p.y - p.h / 2 + Math.min(0, p.skew) >= 50, where);
+        assert(p.y + p.h / 2 + Math.max(0, p.skew) + p.caption <= h - 36, where);
+        for (const u of [0.05, 0.5, 0.95]) {
+          const x = p.x + (u - 0.5) * p.w;
+          const y = p.y + u * p.skew;
+          assert.equal(hitPanel(panels, x, y, true), p, where);
+          const caption = y + (p.h + p.caption) / 2;
+          assert.equal(hitPanel(panels, x, caption), null, where);
+          assert.equal(hitPanel(panels, x, caption, true), p, where);
+        }
+      }
+    }
+  }
+});
+
+test("a caption above a crowded row never intercepts a click on a panel face", () => {
+  const lower = { x: 40, y: 52, w: 36, h: 20, skew: 0, caption: 12, labelWidth: 38 };
+  const upper = { ...lower, y: 22 };
+  const panels = [lower, upper];
+  assert.equal(hitPanel(panels, 40, 38, true), upper);
+  assert.equal(hitPanel(panels, 40, 43, true), lower);
+  assert.equal(hitPanel(panels, 40, 43), lower);
 });
 
 test("wheel distance carries across selection and reverses to the same arena panel", async () => {

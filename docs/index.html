@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#111613" />
+    <meta name="theme-color" content="#0b111d" />
     <meta
       name="description"
       content="Explore genomes in color, from whole chromosomes down to a single DNA base."
@@ -17,17 +17,41 @@
       <a href="./" class="brand"
         ><span class="mark" aria-hidden="true"></span>Genome Grid</a
       >
+      <div class="view-bar">
+        <div>
+          <button
+            class="plain"
+            id="home-btn"
+            aria-label="Back to genome selection"
+            title="Back to genome selection"
+          ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button
+          ><b id="assembly-name"></b><span id="view-name"></span>
+        </div>
+        <form id="jump">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg>
+          <input
+            id="coord"
+            aria-label="Genomic coordinates"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="chr1:10,001–12,000"
+          /><button title="Go to coordinates" aria-label="Go to coordinates">
+            Go
+          </button>
+        </form>
+      </div>
       <nav aria-label="Main">
         <a href="#guide" id="guide-link"
-          >Field guide <span aria-hidden="true">↗</span></a
+          ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>Field guide</a
         >
       </nav>
     </header>
     <main id="home">
+      <canvas id="sky" aria-hidden="true"></canvas>
       <section class="terminal" aria-labelledby="home-title">
         <div class="terminal-head">
           <h1 id="home-title">
-            Genome Grid<span class="cursor" aria-hidden="true"></span>
+            <span class="mark" aria-hidden="true"></span>Genome Grid<span class="cursor" aria-hidden="true"></span>
           </h1>
           <button type="button" id="home-help">? Help</button>
         </div>
@@ -87,7 +111,7 @@
           <div id="home-soundtrack">
             <div id="soundtrack">
               <div class="soundtrack-controls">
-                <label for="soundtrack-choice">Soundtrack</label>
+                <label for="soundtrack-choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-15v18m5-14v10m5-7v4"/></svg>Soundtrack</label>
                 <div class="soundtrack-inputs">
                   <select id="soundtrack-choice">
                     <option value="dna" selected>DNA Keys · built-in</option>
@@ -134,56 +158,61 @@
       </section>
     </main>
     <main id="viewer" hidden>
-      <div class="view-bar">
-        <div>
-          <button
-            class="plain"
-            id="home-btn"
-            aria-label="Back to genome selection"
-          >
-            ←</button
-          ><b id="assembly-name"></b><span class="slash">/</span
-          ><span id="view-name"></span>
-        </div>
-        <form id="jump">
-          <input
-            id="coord"
-            aria-label="Genomic coordinates"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="chr1:10,001–12,000"
-          /><button title="Go to coordinates" aria-label="Go to coordinates">
-            Go ↗
-          </button>
-        </form>
-      </div>
       <section class="workspace">
-        <div class="stage">
-          <canvas
-            id="scene"
-            tabindex="0"
-            aria-label="Genome view. Drag to pan, scroll or pinch to zoom, and press F for full screen."
-          ></canvas>
-          <div class="stage-top">
-            <span class="chip"
-              ><i></i><span id="mode-label">Genome arena</span></span
-            ><button id="arena-btn" hidden>← Arena</button>
-          </div>
-          <div class="stage-tools">
-            <button id="minus" aria-label="Zoom out">−</button
-            ><button id="plus" aria-label="Zoom in">+</button
-            ><button id="reset" aria-label="Fit view">Fit</button>
-            <button id="fullscreen" type="button" aria-pressed="false" title="Full screen (F)">Full screen</button>
-          </div>
-          <div class="stage-caption">
-            <span id="stage-hint"></span><span id="gene-label"></span><span id="scale"></span>
-            <div class="explorer-hud-progress">
-              <span id="hud-bases"></span><span id="hud-genes"></span>
+        <div class="viewport">
+          <div class="stage">
+            <canvas
+              id="scene"
+              tabindex="0"
+              aria-label="Genome view. Drag to pan, scroll or pinch to zoom, and press F for full screen."
+            ></canvas>
+            <div id="panel-focus" hidden></div>
+            <div class="stage-top">
+              <span class="chip"
+                ><i></i><span id="mode-label">Genome arena</span></span
+              ><button id="arena-btn" hidden>← Arena</button>
             </div>
+            <div class="stage-tools">
+              <button id="map-toggle" aria-label="Minimap" aria-pressed="true" aria-controls="minimap" title="Toggle minimap (M)" hidden>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3zm7-3v15m6-12v15"/></svg>
+                <span>Map</span>
+              </button>
+              <button id="minus" aria-label="Zoom out" title="Zoom out (−)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+              <button id="plus" aria-label="Zoom in" title="Zoom in (+)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></svg></button>
+              <button id="reset" aria-label="Fit view" title="Fit view">Fit</button>
+              <button id="fullscreen" type="button" aria-pressed="false" title="Full screen (F)">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+                <span>Full screen</span>
+              </button>
+            </div>
+            <div class="stage-caption">
+              <span id="stage-hint"></span><span id="gene-label"></span><span id="scale"></span>
+              <div class="explorer-hud-progress">
+                <span id="hud-bases"></span><span id="hud-genes"></span>
+              </div>
+            </div>
+          </div>
+          <div id="minimap" hidden>
+            <div class="map-labels"><span id="map-name"></span><span id="map-position"></span><span id="map-end"></span></div>
+            <div class="map-track">
+              <canvas id="map-strip" width="640" height="1" aria-hidden="true"></canvas>
+              <span id="map-window"></span><span id="map-marker"></span>
+            </div>
+            <input id="map-seek" type="range" min="1" aria-label="Position on chromosome" title="Tap or drag to move along the sequence" />
           </div>
         </div>
         <aside class="inspector">
-          <div class="ins-title">Inspector</div>
+          <div class="ins-title">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg>
+            Inspector
+          </div>
+          <div id="motion" hidden>
+            <div class="pairs">
+              <button id="tilt" type="button" aria-pressed="false" aria-describedby="tilt-status">Tilt to pan</button>
+              <button id="recenter" type="button" hidden>Recenter</button>
+            </div>
+            <p id="tilt-status" class="note" role="status"></p>
+          </div>
           <div id="explorer-top"></div>
           <label id="chrom-label" for="chrom">Chromosome</label
           ><select id="chrom"></select>
@@ -191,6 +220,7 @@
           <label for="scheme">Color scheme</label
           ><select id="scheme"></select>
           <div class="colors" id="view-colors"></div>
+          <label class="check" title="Mix colors by frequency in the arena and at summary scales"><input type="checkbox" id="view-blend" /> Blend colors when zoomed out</label>
           <div id="detail-controls" hidden>
             <label for="rows">Cells per row</label>
             <div class="stepper">
@@ -323,11 +353,14 @@
         From farther away, a cell takes the color of its most common base.
         A brighter cell means a larger lead over the next base. Turn on
         “Blend base colors when zoomed out” on the home screen to mix the
-        palette colors in proportion to how often each base occurs. The scale
+        palette colors in proportion to how often each base occurs. You can also
+        switch blending on or off in the inspector. The scale
         shows how many bases each cell or summary represents.
       </p>
       <p>
-        Drag in the arena to look around. Scroll toward a chromosome or pinch
+        Drag in the arena to look around. Hover over a panel to preview
+        the position a click will open. Click the label below a panel to see
+        the whole sequence. Scroll toward a chromosome or pinch
         outward over it to enter. Zoom back out to return to the room. You can
         also select a chromosome, then scroll or use + and − to zoom. Drag the
         matrix to pan. Inside a chromosome, use WASD or the arrow keys.
@@ -336,6 +369,20 @@
         Hold Shift with a direction to warp. Press F for full screen.
         In full screen, the first Escape restores the interface. From the
         matrix, Escape returns to the arena.
+      </p>
+      <p>
+        In a sequence, the minimap shows the entire chromosome from left to
+        right. The outline spans the visible rows and the white marker tracks
+        the center. Tap the strip or drag and release to jump. From Fit, the
+        first jump also zooms in. Toggle the strip with the map button or M.
+        Your browser remembers this choice. Full screen hides the strip.
+      </p>
+      <p>
+        On a phone, open the viewer over HTTPS. Hold the phone comfortably,
+        tap <b>Tilt to pan</b> in the inspector and allow motion access if asked.
+        Tip the phone to look around or pan a zoomed matrix. Return to the
+        starting angle to stop moving. Tap <b>Recenter</b> to set a new resting
+        angle. Pinch to zoom and tap <b>Stop tilt</b> to turn steering off.
       </p>
       <p>
         The inspector shows how many bases each cell and each full row covers.

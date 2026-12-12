@@ -1,11 +1,13 @@
 import { BASES, number } from "./reference.mjs";
-import { surface } from "./graphics.js";
+import { rgb, surface } from "./graphics.js";
 
-const traces = ["#4b8177", "#a56522", "#a63e62", "#57539e"];
 export function spectrumPlot(figure) {
   const chart = figure.querySelector("canvas");
   const interval = figure.querySelector("#spectrum-interval");
   const peak = figure.querySelector("#spectrum-peak");
+  const labels = [...BASES.slice(0, 4)].map((base) =>
+    figure.querySelector(".spectrum-" + base.toLowerCase()));
+  let palette, traces;
   let latest, rendered, timer, pending = false, generation = 0;
 
   function paint() {
@@ -18,9 +20,9 @@ export function spectrumPlot(figure) {
     const pct = (value) => (value * 100).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "%";
 
     ctx.clearRect(0, 0, w, h);
-    ctx.font = "10px ui-monospace, monospace";
-    ctx.fillStyle = "#47584b";
-    ctx.strokeStyle = "#a2b0a2";
+    ctx.font = "10px Menlo, Consolas, monospace";
+    ctx.fillStyle = "#b0c1d4";
+    ctx.strokeStyle = "#33465b";
     for (const ratio of [0, 0.5, 1]) {
       const y = bottom - ratio * (bottom - top);
       ctx.beginPath();
@@ -49,7 +51,7 @@ export function spectrumPlot(figure) {
       ctx.stroke();
     }
     spectrum.tracks.forEach((power, i) => line(power, traces[i], 1));
-    line(spectrum.power, "#132a24", 1.5);
+    line(spectrum.power, "#ecf4ff", 1.5);
   }
   new ResizeObserver(paint).observe(chart);
 
@@ -89,9 +91,20 @@ export function spectrumPlot(figure) {
   }
 
   return {
-    update(source) {
+    update(source, colors) {
       latest = source;
       figure.hidden = false;
+      if (palette !== colors.join("")) {
+        palette = colors.join("");
+        traces = labels.map((label, i) => {
+          // Lift very dark custom swatches off the dark plot background.
+          const [r, g, b] = rgb(colors[i]);
+          const lift = Math.max(0, 130 - (0.3 * r + 0.6 * g + 0.1 * b));
+          label.style.color = `rgb(${r + lift}, ${g + lift}, ${b + lift})`;
+          return label.style.color;
+        });
+        paint();
+      }
       schedule();
     },
     clear() {

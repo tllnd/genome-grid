@@ -1,6 +1,7 @@
 // Swatches follow the packed reference order: T, C, A, G, then unknown (N).
 export const paletteGroups = {
   Originals: {
+    Afterglow: ["#657aff", "#ff7182", "#62ffdb", "#ffdf69", "#354158"],
     "Field notes": ["#d88056", "#649eae", "#94b882", "#e6c269", "#53625e"],
     Ultraviolet: ["#eb71aa", "#6cbcd3", "#a58ee8", "#edb773", "#53606a"],
     "High contrast": ["#ef7545", "#4095c4", "#e5ce48", "#9673b7", "#777777"],

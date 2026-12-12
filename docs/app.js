@@ -20,6 +20,9 @@ import {
   projectPanels,
 } from "./graphics.js";
 import { zoomStep, matrixLocus, centerLocus, anchorMatrix, panMatrix } from "./zoom.mjs";
+import { landscape } from "./landscape.js";
+import { minimap } from "./minimap.mjs";
+import { tiltNavigation } from "./tilt.mjs";
 import { View } from "./view.js";
 import { initial, checked, at } from "./flight.mjs";
 import { placeSoundtrack, setDnaReader, restartDnaPlayback, getTempo, setWarpTempo, adjustTempo } from "./soundtrack.js";
@@ -30,10 +33,28 @@ import { spectrumPlot } from "./spectrum-plot.js";
 import "./trial.js";
 const $ = (id) => document.getElementById(id),
   scene = $("scene"),
+  panelFocus = $("panel-focus"),
   home = $("home"),
   viewer = $("viewer"),
   blendColors = $("blend-colors");
+new ResizeObserver(([entry]) => {
+  const { ctx, w, h } = surface(entry.target);
+  if (entry.contentRect.width) landscape(ctx, w, h);
+}).observe($("sky"));
 const spectrum = spectrumPlot($("sequence-spectrum"));
+const tilt = tiltNavigation(scene, steer);
+const map = minimap((pos) => {
+  if (!state?.chr) return;
+  stop();
+  clearPan();
+  tilt.reset();
+  const c = currentChrom();
+  // A fitted view cannot pan. Give the first jump the same magnification
+  // as opening a position from the arena.
+  if (state.span >= c.length) state.span = Math.min(c.length, panelSpan(c));
+  Object.assign(state, { pos, selection: null, matrixAnchor: undefined });
+  queue();
+});
 let ref,
   view,
   state,
@@ -46,28 +67,29 @@ let ref,
   dirty = false,
   homeGen = 0,
   previewBases = "",
-  homeColors = [...palettes["Field notes"]];
+  homeColors = [...palettes.Afterglow];
 let noticeTimer,
   activeAnimation = 0,
+  transitioning = false,
   drag = null;
 const param = () => new URLSearchParams(location.hash.slice(1));
 const clone = (s) => structuredClone(s);
 const visible = () => !viewer.hidden;
 const blendKey = "dna-matrix.blend-colors";
-if (blendColors) {
-  try {
-    blendColors.checked = localStorage.getItem(blendKey) === "1";
-  } catch {
-    // The checkbox still works for this visit when storage is unavailable.
-  }
-  blendColors.onchange = () => {
-    try {
-      localStorage.setItem(blendKey, blendColors.checked ? "1" : "0");
-    } catch {
-      // Keep the in-memory choice.
-    }
-  };
+try {
+  blendColors.checked = localStorage.getItem(blendKey) === "1";
+} catch {
+  // The checkbox still works for this visit when storage is unavailable.
 }
+function saveBlend(enabled) {
+  blendColors.checked = enabled;
+  try {
+    localStorage.setItem(blendKey, enabled ? "1" : "0");
+  } catch {
+    // Keep the in-memory choice.
+  }
+}
+blendColors.onchange = () => saveBlend(blendColors.checked);
 function viewHash(params, blend = blendColors?.checked) {
   return new URLSearchParams({ ...params, blend: blend ? "1" : "0" }).toString();
 }
@@ -376,10 +398,13 @@ function persist() {
   }
 }
 function syncControls() {
-  $("view-name").textContent = state.chr || "Genome arena";
+  $("view-name").textContent = state.chr || "";
+  $("view-blend").checked = view.blend;
   $("mode-label").textContent = state.chr ? "Sequence matrix" : "Genome arena";
   $("chrom").value = state.chr || "";
   $("arena-btn").hidden = !state.chr;
+  map.toggle.hidden = !state.chr;
+  if (!state.chr) map.draw();
   $("detail-controls").hidden = !state.chr;
   $("rows").value = state.rows;
   $("motif").value = state.motif;
@@ -436,6 +461,7 @@ function flightList() {
   );
 }
 async function openRoute() {
+  tilt.disable();
   spectrum.clear();
   const serial = ++route,
     p = param(),
@@ -446,6 +472,7 @@ async function openRoute() {
   view?.clear();
   version++;
   latest = null;
+  map.draw();
   ref = null;
   view = null;
   state = null;
@@ -469,7 +496,7 @@ async function openRoute() {
     void explorer.open(ref);
     const blend = p.has("blend") ? p.get("blend") === "1" : blendColors?.checked;
     view = new View(ref, blend);
-    state = initial(id, palettes["Field notes"]);
+    state = initial(id, palettes.Afterglow);
     const color = p
       .get("colors")
       ?.split(".")
@@ -546,6 +573,7 @@ function stopZoom(keepZoomTarget = false) {
 }
 function stop(keepZoomTarget = false) {
   stopZoom(keepZoomTarget);
+  transitioning = false;
   activeAnimation++;
   if (cancelFlight) {
     cancelFlight.abort();
@@ -562,6 +590,7 @@ function updateRowScale(g) {
 }
 async function render(sample) {
   if (!visible() || !state || !ref) return;
+  clearPanelFocus();
   const stamp = ++version,
     s = sample?.state || clone(state),
     own = view;
@@ -576,6 +605,7 @@ async function render(sample) {
           { w, h, fullBleed } = surface(scene);
         const g = geometry(w, h, c.length, s, fullBleed);
         own.drawOverview(scene, s, c, g);
+        map.draw(c, g, s.colors, own.blend);
         updateRowScale(g);
         latest = null;
         $("stage-hint").textContent = c.name + " · Loading interval…";
@@ -589,8 +619,10 @@ async function render(sample) {
     );
     if (!result || stamp !== version) return;
     latest = result;
+    if (result.g) map.draw(result.c, result.g, s.colors, own.blend);
+    else map.draw();
     const center = result.g ? centerLocus(result.g, true) : null;
-    if (!exploringFullscreen) spectrum.update(patternSource(s, center));
+    if (!exploringFullscreen) spectrum.update(patternSource(s, center), s.colors);
     $("stage-hint").textContent = center === null
       ? result.hint : s.chr + ":" + number(center + 1);
     $("scale").textContent = result.scale;
@@ -608,8 +640,9 @@ async function render(sample) {
   } catch (e) {
     if (stamp === version && e.name !== "AbortError") {
       latest = null;
+      map.draw();
       const { ctx, w, h } = surface(scene);
-      ctx.fillStyle = "#14231e";
+      ctx.fillStyle = "#070f1b";
       ctx.fillRect(0, 0, w, h);
       $("stage-hint").textContent = "Reference unavailable";
       $("scale").textContent = "";
@@ -655,6 +688,7 @@ function change(next) {
 }
 function animate(next) {
   stop();
+  tilt.reset();
   const ticket = activeAnimation,
     old = clone(state);
   latest = null;
@@ -665,13 +699,18 @@ function animate(next) {
     return;
   }
   const begin = performance.now();
+  transitioning = true;
   const step = async (now) => {
     if (ticket !== activeAnimation || !visible()) return;
     const t = clamp((now - begin) / 500, 0, 1);
     await render(at(old, next, t, ref));
     if (ticket === activeAnimation && t < 1) requestAnimationFrame(step);
+    else if (ticket === activeAnimation) transitioning = false;
   };
   requestAnimationFrame(step);
+}
+function panelSpan(c) {
+  return Math.max(2000, c.length / 32);
 }
 function selectChr(name, pos, span, selection = null) {
   clearPan();
@@ -716,6 +755,16 @@ $("jump").onsubmit = (e) => {
   } catch (e) {
     fail(e);
   }
+};
+$("view-blend").onchange = (e) => {
+  if (!view) return;
+  stop();
+  view.blend = e.target.checked;
+  saveBlend(view.blend);
+  const params = param();
+  params.set("blend", view.blend ? "1" : "0");
+  history.replaceState(history.state, "", "#" + params);
+  queue();
 };
 $("scheme").onchange = (e) =>
   change({ ...state, colors: [...palettes[e.target.value]] });
@@ -882,6 +931,7 @@ function zoom(factor, x, y, origin) {
 $("minus").onclick = () => zoom(2.3);
 $("plus").onclick = () => zoom(1 / 2.3);
 $("reset").onclick = () => {
+  tilt.reset();
   if (state.chr) selectChr(state.chr);
   else change({ ...state, camera: { yaw: 0, pitch: 0, distance: 0 } });
 };
@@ -917,8 +967,46 @@ function touchPair() {
     d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
   };
 }
+// Use the same projected face for hover and click. Keep the highlight in
+// the interface so moving the pointer never redraws a frame or enters a video.
+function panelAt(x, y) {
+  if (!latest?.panels) return;
+  const face = hitPanel(latest.panels, x, y);
+  if (face) return { panel: face, pos: view.panelPosition(face, x, y) };
+  const panel = hitPanel(latest.panels, x, y, true);
+  if (panel) return { panel };
+}
+function clearPanelFocus() {
+  if (panelFocus.hidden) return;
+  panelFocus.hidden = true;
+  scene.classList.remove("on-panel");
+  if (latest?.panels) {
+    $("stage-hint").textContent = latest.hint;
+    $("scale").textContent = latest.scale;
+  }
+}
+function previewPanel(e) {
+  if (e.pointerType === "touch" || !state || state.chr || state.camera.approach ||
+      cancelFlight || zoomFrame) return;
+  const target = panelAt(e.offsetX, e.offsetY);
+  if (!target) return clearPanelFocus();
+  const { panel: p, pos } = target;
+  const name = p.c.label || p.c.name;
+  panelFocus.hidden = false;
+  Object.assign(panelFocus.style, {
+    width: p.w + "px", height: p.h + "px",
+    transform: `matrix(1,${p.skew / p.w},0,1,${p.x - p.w / 2},${p.y - p.h / 2})`,
+  });
+  scene.classList.add("on-panel");
+  $("stage-hint").textContent = pos === undefined
+    ? name + " · Click to fit"
+    : name + ":" + number(pos + 1) + " · Click to open";
+  $("scale").textContent = number(p.c.length) + " bp";
+}
+scene.onpointerleave = clearPanelFocus;
 scene.onpointerdown = (e) => {
   if (!state) return;
+  clearPanelFocus();
   stop();
   scene.focus();
   scene.setPointerCapture(e.pointerId);
@@ -948,7 +1036,7 @@ scene.onpointermove = (e) => {
       return;
     }
   }
-  if (!drag) return;
+  if (!drag) return previewPanel(e);
   const dx = e.clientX - drag.x,
     dy = e.clientY - drag.y;
   if (Math.hypot(dx, dy) > 3) drag.moved = true;
@@ -991,13 +1079,11 @@ scene.onpointerup = (e) => {
     return;
   }
   if (!state.chr) {
-    const p = hitPanel(latest.panels || [], x, y, true);
-    if (p)
-      selectChr(
-        p.c.name,
-        view.panelPosition(p, x, y),
-        Math.max(2000, p.c.length / 32),
-      );
+    const target = panelAt(x, y);
+    if (!target) return;
+    const { panel: { c }, pos } = target;
+    if (pos === undefined) selectChr(c.name);
+    else selectChr(c.name, pos, panelSpan(c));
   } else if (latest.g) {
     const g = latest.g;
     if (x < g.left || x >= g.left + g.pw || y < g.top || y >= g.top + g.ph)
@@ -1037,7 +1123,7 @@ function fullscreenUI(enabled) {
   scene.dataset.fullBleed = String(enabled);
   if (enabled) spectrum.clear();
   viewer.classList.toggle("exploring", enabled);
-  $("fullscreen").textContent = enabled ? "Exit full screen" : "Full screen";
+  $("fullscreen").querySelector("span").textContent = enabled ? "Exit full screen" : "Full screen";
   $("fullscreen").setAttribute("aria-pressed", String(enabled));
   scene.focus({ preventScroll: true });
   queue();
@@ -1064,6 +1150,26 @@ const currentGeometry = () => {
 function move(dx, dy) {
   state.showSelectionFrame = false;
   panMatrix(state, currentGeometry(), dx, dy);
+  queue(true);
+}
+function steer(dx, dy) {
+  if (!visible() || !state || transitioning || cancelFlight || zoomFrame ||
+      state.camera.approach || drag || touches.size || held.size || map.dragging ||
+      document.querySelector("dialog[open]")) return;
+  zoomTarget = null;
+  if (state.chr) {
+    const g = currentGeometry();
+    if (g.nx >= g.columns) dx = 0;
+    if (g.ny >= g.totalRows || state.span >= g.length) dy = 0;
+    if (!dx && !dy) return;
+    state.showSelectionFrame = false;
+    // As in fullscreen, don't let a sustained tilt scroll beyond the ends.
+    panMatrix(state, { ...g, fullBleed: true }, dx * 18, dy * 18);
+  } else {
+    const camera = state.camera;
+    camera.yaw = clamp(camera.yaw + dx * 0.42, -1, 1);
+    camera.pitch = clamp(camera.pitch - dy * 1.1, -2, 2);
+  }
   queue(true);
 }
 function setShift(value) {
@@ -1096,15 +1202,21 @@ function panTick(now) {
 }
 const editing = (el) => el.closest("input, textarea, select, [contenteditable], dialog[open]");
 document.addEventListener("keydown", (e) => {
-  if (!state || !visible() || editing(e.target) || e.isComposing ||
+  if (!state || !visible() || e.isComposing ||
       e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (editing(e.target) && !(key === "m" && e.target === $("map-seek"))) return;
   if (e.key === "Escape" && (exploringFullscreen || e.target === scene)) {
     e.preventDefault();
     if (exploringFullscreen) toggleFullscreen();
     else selectChr("");
     return;
   }
-  const key = e.key.toLowerCase();
+  if (key === "m" && state.chr && !exploringFullscreen) {
+    e.preventDefault();
+    if (!e.repeat) map.toggle.click();
+    return;
+  }
   if (key === "f") {
     e.preventDefault();
     if (!e.repeat) toggleFullscreen();

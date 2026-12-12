@@ -18,7 +18,7 @@ import {
   tile,
 } from "./graphics.js";
 
-function summary(source, res, a, b, length, colors, blend) {
+export function summary(source, res, a, b, length, colors, blend) {
   const counts = [0, 0, 0, 0];
   let pos = a;
   while (pos < b) {
@@ -43,7 +43,7 @@ export class View {
     this.request = null;
   }
   posters(colors) {
-    const key = colors.join("");
+    const key = colors.join("") + this.blend;
     if (this.posterKey === key) return this.panels;
     const palette = colors.map(rgb);
     this.posterKey = key;
@@ -153,6 +153,7 @@ export class View {
       g.colStart,
       g.colEnd,
       state.colors.join(""),
+      this.blend,
       state.motif,
     ].join("/");
     if (key === this.rasterKey) return this.texture;
@@ -249,7 +250,7 @@ export class View {
     matrix(canvas, g, img, state, data, mask);
     const resolution = data.bases ? g.bin : Math.max(g.bin, data.res);
     return {
-      g,
+      c, g,
       scale:
         number(resolution) +
         " bp / " +

@@ -1,5 +1,6 @@
 import { BASES, clamp } from "./reference.mjs";
-const ink = "#c9d6cb";
+import { landscape } from "./landscape.js";
+const ink = "#c9d8ed";
 export function surface(canvas) {
   // Use the same flight geometry at both export sizes. Canvas draws text,
   // strokes and cell edges directly into the full-resolution backing store.
@@ -20,23 +21,6 @@ export function surface(canvas) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
   return { ctx, w, h, fullBleed: canvas.dataset.fullBleed === "true" };
-}
-function background(ctx, w, h) {
-  const g = ctx.createRadialGradient(
-    w * 0.52,
-    h * 0.42,
-    0,
-    w * 0.52,
-    h * 0.42,
-    w * 0.76,
-  );
-  g.addColorStop(0, "#243c32");
-  g.addColorStop(1, "#0b1917");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#a9c4a51c";
-  for (let x = 12; x < w; x += 22)
-    for (let y = 12; y < h; y += 22) ctx.fillRect(x, y, 1, 1);
 }
 export const rgb = (hex) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -93,68 +77,59 @@ export function composition(counts, total, colors, blend = false) {
         n * unknown) / weight,
   );
 }
-function drawGround(ctx, w, h, yaw) {
-  background(ctx, w, h);
-  const horizon = h * 0.49,
-    vanish = w * (0.5 + 0.1 * Math.sin(yaw));
-  ctx.strokeStyle = "#819b8824";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = -12; i <= 12; i++) {
-    ctx.moveTo(vanish + i * w * 0.035, horizon);
-    ctx.lineTo(vanish + i * w * 0.27, h);
+// Fit the largest readable posters that leave space for their captions.
+// A centered final row also keeps small assemblies near the camera axis.
+function gallery(w, h, count) {
+  const caption = w < 600 || h < 500 ? 16 : 22;
+  // Account for the top toolbar and the extra height of the outer columns.
+  const lift = Math.max(0, 60 - 0.07 * h);
+  const available = Math.min(h * 0.72, (h - 100) / 1.12);
+  let best = 0, cols, rows;
+  for (let n = 1; n <= count; n++) {
+    const m = Math.ceil(count / n);
+    const width = Math.min(w * 0.8 / n, (available / m - caption) * 1.26);
+    if (width > best || !cols) {
+      best = width;
+      cols = n;
+      rows = m;
+    }
   }
-  for (let i = 0; i < 10; i++) {
-    const y = horizon + Math.pow(i / 9, 2) * (h - horizon);
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-  }
-  ctx.stroke();
+  const width = Math.min(Math.max(12, best), w * 0.58, h * 0.62);
+  const dx = Math.min(w * 0.94 / cols, width * 1.55);
+  const dy = Math.min(available / rows, width * 0.99 + caption);
+  const center = Math.min(h * 0.46 + lift, h - 38 - dy * rows * 0.56);
+  return { cols, rows, width, dx, dy, caption, center };
 }
-// Project the panel centers in camera space. A local affine transform keeps the
-// small, flat panels inexpensive to render on the same canvas used for video.
+
 export function projectPanels(w, h, ref, state, visibleOnly = true, fullBleed = false) {
   const camera = state.camera;
-  const cols = Math.min(ref.chromosomes.length, w / h < 1 ? 5 : 8),
-    rows = Math.ceil(ref.chromosomes.length / cols);
+  const count = ref.chromosomes.length;
+  const { cols, rows, width, dx, dy, caption, center } = gallery(w, h, count);
   const maxLength = Math.max(...ref.chromosomes.map((c) => c.length));
   const panels = [];
-  for (let i = 0; i < ref.chromosomes.length; i++) {
-    const c = ref.chromosomes[i],
-      r = Math.floor(i / cols),
-      col = i % cols;
-    const angle =
-      (col - (cols - 1) / 2) * (0.93 / Math.max(1, cols - 1)) - camera.yaw;
+  for (let i = 0; i < count; i++) {
+    const c = ref.chromosomes[i];
+    const r = Math.floor(i / cols);
+    const rowCount = Math.min(cols, count - r * cols);
+    const offset = ((i % cols) - (rowCount - 1) / 2) * dx;
+    const focal = w * 0.88;
+    const angle = Math.atan(offset / focal) - camera.yaw;
     const z = Math.cos(angle) * 6 + camera.distance;
     if (z < 1) continue;
-    const focal = Math.min(
-      w / 1.22,
-      h * 1.75,
-      (h * 5.0) / (rows * (cols === 5 ? 0.9 : 0.76)),
-    );
-    const x = w / 2 + (Math.sin(angle) * 6 * focal) / z;
-    const y =
-      h * 0.5 +
-      (((r - (rows - 1) / 2) * (cols === 5 ? 0.9 : 0.76) + camera.pitch) *
-        focal) /
-        z;
-    const unit = focal / z,
-      scale = Math.max(0.37, Math.sqrt(c.length / maxLength));
-    const pw =
-        (cols === 5 ? 1.0 : 0.68) *
-        scale *
-        unit *
-        Math.max(0.35, Math.cos(angle)),
-      ph = 0.46 * scale * unit;
+    const perspective = 6 / z;
+    const x = w / 2 + Math.sin(angle) * focal * perspective;
+    const y = center - caption / 2 +
+      ((r - (rows - 1) / 2) * dy + camera.pitch * h * 0.21) * perspective;
+    // Compress the range of sizes so even the shortest sequence has a
+    // legible, selectable face. The caption gives the actual sequence length.
+    const scale = 0.56 + 0.44 * Math.sqrt(c.length / maxLength);
+    const ph = width / 1.5 * scale * perspective;
+    const pw = ph * 1.5 * Math.max(0.35, Math.cos(angle));
+    const skew = -Math.sin(angle) * ph * 0.24;
     panels.push({
-      c,
-      i,
-      x,
-      y,
-      w: pw,
-      h: ph,
-      z,
-      skew: -Math.sin(angle) * ph * 0.16,
+      c, i, x, y: y - skew / 2, w: pw, h: ph, z, skew,
+      caption: Math.max(12, caption * Math.min(1, perspective)),
+      labelWidth: Math.max(pw, dx * 0.9 * Math.min(1, perspective)),
     });
   }
   const approach = camera.approach;
@@ -185,6 +160,7 @@ export function projectPanels(w, h, ref, state, visibleOnly = true, fullBleed = 
       p.x = x + (p.x - left) * sx;
       p.y = y + (p.y - top) * sy;
       p.w *= sx;
+      p.labelWidth *= sx;
       p.h *= sy;
       p.skew *= sy * (1 - t);
     }
@@ -202,19 +178,24 @@ export function projectPanels(w, h, ref, state, visibleOnly = true, fullBleed = 
         !visibleOnly ||
         (p.x + p.w / 2 >= 0 &&
           p.x - p.w / 2 <= w &&
-          p.y + p.h / 2 + 16 >= 0 &&
-          p.y - p.h / 2 <= h),
+          p.y + p.h / 2 + Math.max(0, p.skew) + p.caption >= 0 &&
+          p.y - p.h / 2 + Math.min(0, p.skew) <= h),
     )
     .sort((a, b) => b.z - a.z);
 }
 export function hitPanel(panels, x, y, labels = false) {
+  // At the far end of a zoom a caption can reach the next row. Give the
+  // visible cells priority so a click and a wheel gesture agree.
+  let caption = null;
   for (let i = panels.length - 1; i >= 0; i--) {
     const p = panels[i],
       u = (x - p.x) / p.w + 0.5;
     const v = y - (p.y - p.h / 2 + p.skew * u);
-    if (u >= 0 && u < 1 && v >= 0 && v <= p.h + (labels ? 13 : 0)) return p;
+    if (u >= 0 && u < 1 && v >= 0 && v <= p.h) return p;
+    if (labels && !caption && Math.abs(x - p.x) <= p.labelWidth / 2 &&
+        v > p.h && v <= p.h + p.caption) caption = p;
   }
-  return null;
+  return caption;
 }
 export function travelDistance(w, h, p, state, fullBleed) {
   const g = geometry(w, h, p.c.length, { ...state, span: p.c.length }, fullBleed);
@@ -234,17 +215,64 @@ function paintPoster(ctx, texture, p) {
       ctx.drawImage(texture, sx[x], sy[y], sx[x + 1] - sx[x], sy[y + 1] - sy[y],
         dx[x], dy[y], dx[x + 1] - dx[x], dy[y + 1] - dy[y]);
 }
+function shortLength(length) {
+  if (length < 1000) return length + " bp";
+  const mb = length >= 1e6;
+  const value = length / (mb ? 1e6 : 1e3);
+  return +value.toFixed(value < 10 ? 1 : 0) + (mb ? " Mb" : " kb");
+}
+
+function caption(ctx, p) {
+  let name = p.c.label || p.c.name;
+  const length = shortLength(p.c.length);
+  const size = clamp(Math.round(p.caption * 0.6), 9, 13);
+  const bottom = p.h + p.caption - (p.caption < 15 ? 1 : 3);
+  const space = Math.min(p.w + 22, p.labelWidth);
+  ctx.font = "600 " + size + "px Menlo, Consolas, monospace";
+  const label = ctx.measureText(name).width;
+  if (label > p.labelWidth) {
+    // Preserve identifying suffixes of long scaffold IDs on narrow screens.
+    const chars = Math.max(2, Math.floor(name.length * p.labelWidth / label) - 1);
+    name = name.slice(0, Math.floor(chars / 2)) + "…" + name.slice(-Math.ceil(chars / 2));
+  }
+  const needed = label + 10 + length.length * 6.7;
+  const both = space >= needed && size >= 10;
+  const inset = Math.min(0, (p.w - needed) / 2);
+  ctx.shadowColor = "#020817";
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = "#ecf8ff";
+  ctx.textAlign = both ? "left" : "center";
+  ctx.fillText(name, both ? inset : p.w / 2, bottom, p.labelWidth);
+  if (both) {
+    ctx.font = "11px Menlo, Consolas, monospace";
+    ctx.fillStyle = "#adc6db";
+    ctx.textAlign = "right";
+    ctx.fillText(length, p.w - inset, bottom);
+  }
+}
+
 export function arena(canvas, ref, textures, state, detail) {
   const { ctx, w, h, fullBleed } = surface(canvas);
-  drawGround(ctx, w, h, state.camera.yaw);
+  landscape(ctx, w, h, state.camera);
   const panels = projectPanels(w, h, ref, state, true, fullBleed);
   for (const p of panels) {
     ctx.save();
     ctx.translate(p.x - p.w / 2, p.y - p.h / 2);
     ctx.transform(1, p.skew / p.w, 0, 1, 0, 0);
-    ctx.fillStyle = "#020a08";
-    ctx.fillRect(2, 3, p.w, p.h);
-    ctx.fillStyle = "#24382e";
+    const edge = clamp(p.w * 0.025, 1, 4);
+    // Recess the back edge toward the center of the curved wall.
+    const side = clamp(p.skew / p.h * p.w * 0.36, -7, 7);
+    ctx.shadowColor = "#020412";
+    ctx.shadowBlur = 14 * canvas.width / w;
+    ctx.fillStyle = "#244359";
+    ctx.fillRect(-edge + side, 2 - edge, p.w + edge * 2, p.h + edge * 2);
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#020915";
+    ctx.fillRect(-edge, -edge, p.w + edge * 2, p.h + edge * 2);
+    ctx.strokeStyle = "#8adade91";
+    ctx.strokeRect(-edge, -edge, p.w + edge * 2, p.h + edge * 2);
+    ctx.fillStyle = "#13212a";
     ctx.fillRect(0, 0, p.w, p.h);
     const texture = textures[p.i];
     // Filter dense posters when shrinking them so small camera movements
@@ -268,11 +296,12 @@ export function arena(canvas, ref, textures, state, detail) {
         (g.colEnd - g.colStart) * g.sx, (g.last - g.first) * g.sy);
       ctx.restore();
     }
-    ctx.strokeStyle = "#d8e8ce8a";
-    ctx.strokeRect(0, 0, p.w, p.h);
-    ctx.fillStyle = ink;
-    ctx.font = "10px ui-monospace, monospace";
-    ctx.fillText(p.c.label || p.c.name, 0, p.h + 12);
+    ctx.fillStyle = "#c7ffffcc";
+    for (const x of [-edge, p.w + edge - 5]) {
+      ctx.fillRect(x, -edge - 1, 5, 2);
+      ctx.fillRect(x, p.h + edge - 1, 5, 2);
+    }
+    caption(ctx, p);
     ctx.restore();
   }
   return panels;
@@ -372,7 +401,7 @@ export function* intervalRows(g, start, end, left = g.x0, right = g.x0 + g.nx) {
 
 export function matrix(canvas, g, texture, state, data, mask) {
   const { ctx, w, h } = surface(canvas);
-  ctx.fillStyle = "#13211e";
+  ctx.fillStyle = "#070f1b";
   ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.beginPath();
@@ -389,7 +418,7 @@ export function matrix(canvas, g, texture, state, data, mask) {
     ctx.font =
       "600 " +
       Math.min(28, Math.floor(g.sx * 0.62)) +
-      "px ui-monospace,monospace";
+      "px Menlo, Consolas, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const colors = state.colors.map((hex) => {
@@ -427,7 +456,7 @@ export function matrix(canvas, g, texture, state, data, mask) {
   ctx.restore();
   if (!texture) {
     ctx.fillStyle = ink;
-    ctx.font = "13px ui-monospace,monospace";
+    ctx.font = "13px Menlo, Consolas, monospace";
     ctx.fillText("Loading reference…", g.left, h / 2);
   }
 }
